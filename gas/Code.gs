@@ -577,6 +577,8 @@ function pullAllDatabase_() {
   });
 
   const assignments = readSheetObjects_('Assignments').map(function (r) {
+    const parsedFields = safeParse(r.fields_json, []);
+    const isArray = Array.isArray(parsedFields);
     return {
       id: r.id,
       induksiId: r.induksi_id,
@@ -588,7 +590,9 @@ function pullAllDatabase_() {
       maxEdits: r.max_edits !== '' ? Number(r.max_edits) : 1,
       allowRevision: r.allow_revision !== false,
       status: r.status || 'published',
-      fields: safeParse(r.fields_json, []),
+      fields: isArray ? parsedFields : (parsedFields.fields || []),
+      gradingMode: isArray ? 'per_item' : (parsedFields.gradingMode || 'per_item'),
+      rubric: isArray ? null : (parsedFields.rubric || null),
     };
   });
 

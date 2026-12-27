@@ -985,7 +985,11 @@ export function AppProvider({ children }) {
           max_edits: saved.maxEdits ?? 1,
           allow_revision: saved.allowRevision !== false,
           status: saved.status || 'active',
-          fields_json: JSON.stringify(saved.fields || []),
+          fields_json: JSON.stringify({
+            fields: saved.fields || [],
+            gradingMode: saved.gradingMode || 'per_item',
+            rubric: saved.rubric || null,
+          }),
           created_at: saved.createdAt,
           updated_at: saved.updatedAt,
         },
@@ -1294,14 +1298,28 @@ export function AppProvider({ children }) {
   );
 
   const gradeSubmission = useCallback(
-    ({ submissionId, assignmentId, induksiId, participantId, score, status, feedback, gradedBy }) => {
+    ({
+      submissionId,
+      assignmentId,
+      induksiId,
+      participantId,
+      score,
+      status,
+      feedback,
+      gradedBy,
+      itemScores,
+    }) => {
       if (isReadOnlyInspect) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat menyimpan penilaian.', 'warning');
         return;
       }
       const numericScore = score === '' || score === null ? null : Number(score);
       const now = nowWibIso();
-      const existing = data.submissions.find((s) => s.id === submissionId);
+      const existing = data.submissions.find(
+        (s) =>
+          (submissionId && s.id === submissionId) ||
+          (s.assignmentId === assignmentId && s.participantId === participantId)
+      );
 
       let savedSub;
       if (existing) {
@@ -1326,8 +1344,12 @@ export function AppProvider({ children }) {
             gradedAt: now,
           },
         ];
+        const mergedAnswers = itemScores
+          ? { ...(existing.answers || {}), _itemScores: itemScores }
+          : existing.answers || {};
         savedSub = {
           ...existing,
+          answers: mergedAnswers,
           score: numericScore,
           status,
           feedback,
@@ -1337,15 +1359,15 @@ export function AppProvider({ children }) {
         };
         setData((prev) => ({
           ...prev,
-          submissions: prev.submissions.map((s) => (s.id === submissionId ? savedSub : s)),
+          submissions: prev.submissions.map((s) => (s.id === existing.id ? savedSub : s)),
         }));
       } else {
         savedSub = {
-          id: `sub-${Date.now()}`,
+          id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           assignmentId,
           induksiId,
           participantId,
-          answers: {},
+          answers: itemScores ? { _itemScores: itemScores } : {},
           files: [],
           status,
           score: numericScore,
@@ -1375,6 +1397,89 @@ export function AppProvider({ children }) {
         record: toSubmissionRecord(savedSub),
       });
       pushToast('Penilaian tugas berhasil disimpan.', 'success');
+    },
+    [data.submissions, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
+  );
+
+  const gradeSubmissionsBatch = useCallback(
+    (entries = [], gradedBy) => {
+      if (isReadOnlyInspect) {
+        pushToast('Mode Lihat Saja (Admin): tidak dapat mengimpor penilaian.', 'warning');
+        return 0;
+      }
+      if (entries.length === 0) return 0;
+      const now = nowWibIso();
+      const nextSubs = [...data.submissions];
+      const changedSubs = [];
+
+      entries.forEach((entry) => {
+        const numericScore =
+          entry.score === '' || entry.score === null || entry.score === undefined
+            ? null
+            : Number(entry.score);
+        if (numericScore === null || Number.isNaN(numericScore)) return;
+
+        const idx = nextSubs.findIndex(
+          (s) => s.assignmentId === entry.assignmentId && s.participantId === entry.participantId
+        );
+        if (idx >= 0) {
+          const existing = nextSubs[idx];
+          const prevHist = Array.isArray(existing.gradingHistory) ? existing.gradingHistory : [];
+          const updated = {
+            ...existing,
+            score: numericScore,
+            status: entry.status || 'graded',
+            feedback: entry.feedback ?? existing.feedback ?? '',
+            gradedBy,
+            gradedAt: now,
+            gradingHistory: [
+              ...prevHist,
+              {
+                attempt: prevHist.length + 1,
+                score: numericScore,
+                feedback: entry.feedback || '',
+                gradedAt: now,
+              },
+            ],
+          };
+          nextSubs[idx] = updated;
+          changedSubs.push(updated);
+        } else {
+          const created = {
+            id: `sub-${entry.assignmentId}-${entry.participantId}-${Date.now()}-${Math.random()
+              .toString(36)
+              .slice(2, 4)}`,
+            assignmentId: entry.assignmentId,
+            induksiId: entry.induksiId,
+            participantId: entry.participantId,
+            answers: {},
+            files: [],
+            status: entry.status || 'graded',
+            score: numericScore,
+            feedback: entry.feedback || '',
+            gradedBy,
+            gradedAt: now,
+            submittedAt: null,
+            editCount: 0,
+            gradingHistory: [
+              { attempt: 1, score: numericScore, feedback: entry.feedback || '', gradedAt: now },
+            ],
+          };
+          nextSubs.unshift(created);
+          changedSubs.push(created);
+        }
+      });
+
+      setData((prev) => ({ ...prev, submissions: nextSubs }));
+      if (changedSubs.length > 0) {
+        pushToGas('entity.upsertBatch', {
+          sheet: 'Submissions',
+          keyCol: 'id',
+          records: changedSubs.map(toSubmissionRecord),
+        });
+      }
+      pushToast(`${changedSubs.length} nilai peserta berhasil diimpor dari Excel.`, 'success');
+      return changedSubs.length;
     },
     [data.submissions, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
   );
@@ -1519,6 +1624,7 @@ export function AppProvider({ children }) {
     saveFacilitatorAttendanceBatch,
     submitAssignment,
     gradeSubmission,
+    gradeSubmissionsBatch,
     generateBeritaAcara,
   };
 

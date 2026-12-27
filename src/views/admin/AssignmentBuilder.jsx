@@ -20,6 +20,39 @@ import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx
 const inputCls =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
 
+const DEFAULT_RUBRIC = {
+  levels: ['90', '80', '70'],
+  rows: [
+    {
+      id: 'rub-1',
+      indicator: 'Keterbukaan (Aksesibilitas Dokumen)',
+      descriptions: {
+        '90': 'Dokumen dapat dibuka dan seluruh isi dapat diakses dengan baik.',
+        '80': 'Dokumen dapat dibuka, tetapi sebagian isi kosong atau tidak dapat diakses.',
+        '70': 'Dokumen tidak dapat dibuka atau diakses.',
+      },
+    },
+    {
+      id: 'rub-2',
+      indicator: 'Kelengkapan Dokumen',
+      descriptions: {
+        '90': 'Seluruh dokumen yang dipersyaratkan tersedia secara lengkap.',
+        '80': 'Sebagian besar dokumen tersedia, tetapi masih ada beberapa yang belum terpenuhi.',
+        '70': 'Sebagian besar dokumen yang dipersyaratkan belum tersedia.',
+      },
+    },
+    {
+      id: 'rub-3',
+      indicator: 'Kualitas dan Kesesuaian Dokumen',
+      descriptions: {
+        '90': 'Dokumen berkualitas baik, sesuai ketentuan, tersusun sistematis, dan memiliki informasi yang jelas.',
+        '80': 'Dokumen cukup baik dan sesuai, tetapi masih terdapat beberapa kekurangan.',
+        '70': 'Dokumen kurang berkualitas, tidak sesuai ketentuan, dan memiliki banyak kekurangan.',
+      },
+    },
+  ],
+};
+
 function createEmptyField(type = 'short_text') {
   const needsOptions = ['radio', 'checkbox', 'select'].includes(type);
   return {
@@ -83,6 +116,8 @@ export function AssignmentBuilder() {
           maxScore: 100,
           maxEdits: 1,
           allowRevision: true,
+          gradingMode: 'per_item',
+          rubric: JSON.parse(JSON.stringify(DEFAULT_RUBRIC)),
           status: 'published',
           fields: [createEmptyField('short_text'), createEmptyField('file_upload')],
         };
@@ -365,6 +400,24 @@ export function AssignmentBuilder() {
                   />
                 </div>
               </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-500 uppercase">
+                  Sistem Penilaian Fasilitator
+                </label>
+                <select
+                  value={draft.gradingMode || 'per_item'}
+                  onChange={(e) => setDraft({ ...draft, gradingMode: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="per_item">
+                    Penilaian per masing-masing file/tugas yang dikumpulkan (Nilai Akhir = Rata-rata)
+                  </option>
+                  <option value="overall">
+                    Penilaian keseluruhan (1 nilai akhir untuk seluruh pengumpulan)
+                  </option>
+                </select>
+              </div>
             </Card>
 
             <div className="space-y-3">
@@ -589,6 +642,186 @@ export function AssignmentBuilder() {
               >
                 Tambah Pertanyaan / Field Baru
               </Button>
+
+              {/* Builder Rubrik Penilaian (Tabel Acuan untuk Fasilitator) */}
+              {(() => {
+                const rubric = draft.rubric || DEFAULT_RUBRIC;
+                const levels = rubric.levels || ['90', '80', '70'];
+                const rows = rubric.rows || [];
+                const setRubric = (next) => setDraft((prev) => ({ ...prev, rubric: next }));
+
+                return (
+                  <Card className="space-y-3" padding="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-extrabold text-slate-900">
+                          Rubrik Penilaian (Acuan Fasilitator)
+                        </h4>
+                        <p className="text-[11px] text-slate-500">
+                          Fasilitator melihat tabel rubrik ini sebagai panduan, lalu memasukkan nilai secara manual.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={Plus}
+                          onClick={() => {
+                            const nextLvl = String(
+                              Math.max(0, Number(levels[levels.length - 1] || 70) - 10)
+                            );
+                            const key = levels.includes(nextLvl)
+                              ? `${nextLvl}_${levels.length}`
+                              : nextLvl;
+                            setRubric({
+                              levels: [...levels, key],
+                              rows: rows.map((r) => ({
+                                ...r,
+                                descriptions: { ...(r.descriptions || {}), [key]: '' },
+                              })),
+                            });
+                          }}
+                        >
+                          Kolom Nilai
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          icon={Plus}
+                          onClick={() =>
+                            setRubric({
+                              levels,
+                              rows: [
+                                ...rows,
+                                {
+                                  id: `rub-${Date.now()}`,
+                                  indicator: 'Indikator Baru',
+                                  descriptions: Object.fromEntries(levels.map((l) => [l, ''])),
+                                },
+                              ],
+                            })
+                          }
+                        >
+                          Indikator
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-xs border-collapse">
+                        <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                          <tr>
+                            <th className="p-2.5 text-left min-w-[160px] border-r border-slate-200">
+                              Indikator / Nilai
+                            </th>
+                            {levels.map((lvl, lIdx) => (
+                              <th
+                                key={`${lvl}-${lIdx}`}
+                                className="p-2 min-w-[160px] border-r border-slate-200 last:border-r-0"
+                              >
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    value={lvl}
+                                    onChange={(e) => {
+                                      const nextVal = e.target.value;
+                                      const nextLevels = levels.map((x, i) =>
+                                        i === lIdx ? nextVal : x
+                                      );
+                                      const nextRows = rows.map((r) => {
+                                        const desc = { ...(r.descriptions || {}) };
+                                        desc[nextVal] = desc[lvl] ?? '';
+                                        if (nextVal !== lvl) delete desc[lvl];
+                                        return { ...r, descriptions: desc };
+                                      });
+                                      setRubric({ levels: nextLevels, rows: nextRows });
+                                    }}
+                                    className="w-full text-center font-extrabold rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs tabular-nums"
+                                  />
+                                  {levels.length > 1 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setRubric({
+                                          levels: levels.filter((_, i) => i !== lIdx),
+                                          rows,
+                                        })
+                                      }
+                                      className="p-1 text-slate-400 hover:text-rose-600"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 bg-white">
+                          {rows.map((row, rIdx) => (
+                            <tr key={row.id || rIdx}>
+                              <td className="p-2 align-top border-r border-slate-200">
+                                <div className="flex items-start gap-1">
+                                  <textarea
+                                    rows={3}
+                                    value={row.indicator}
+                                    onChange={(e) => {
+                                      const nextRows = rows.map((r, i) =>
+                                        i === rIdx ? { ...r, indicator: e.target.value } : r
+                                      );
+                                      setRubric({ levels, rows: nextRows });
+                                    }}
+                                    className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-800"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRubric({
+                                        levels,
+                                        rows: rows.filter((_, i) => i !== rIdx),
+                                      })
+                                    }
+                                    className="p-1 text-slate-400 hover:text-rose-600 shrink-0"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                              {levels.map((lvl, lIdx) => (
+                                <td
+                                  key={`${row.id}-${lIdx}`}
+                                  className="p-2 align-top border-r border-slate-200 last:border-r-0"
+                                >
+                                  <textarea
+                                    rows={3}
+                                    value={row.descriptions?.[lvl] || ''}
+                                    onChange={(e) => {
+                                      const nextRows = rows.map((r, i) =>
+                                        i === rIdx
+                                          ? {
+                                              ...r,
+                                              descriptions: {
+                                                ...(r.descriptions || {}),
+                                                [lvl]: e.target.value,
+                                              },
+                                            }
+                                          : r
+                                      );
+                                      setRubric({ levels, rows: nextRows });
+                                    }}
+                                    placeholder="Deskripsi kriteria..."
+                                    className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-700"
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                );
+              })()}
             </div>
           </div>
 

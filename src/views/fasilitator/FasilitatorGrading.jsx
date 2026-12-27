@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ClipboardCheck, Save, FileText, FolderOpen, Search, Clock, Timer } from 'lucide-react';
+import {
+  ClipboardCheck,
+  Save,
+  FileText,
+  Search,
+  Timer,
+  Eye,
+  ExternalLink,
+  Download,
+  UploadCloud,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
-import { Card, CardHeader } from '../../components/ui/Card.jsx';
+import { exportGradingXlsx, parseGradingXlsx } from '../../utils/excelHelper.js';
+import { Card } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Modal } from '../../components/ui/Modal.jsx';
@@ -10,13 +21,56 @@ import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx
 import { FasilitatorStudiKasusSetup } from './FasilitatorStudiKasusSetup.jsx';
 import { formatDateTimeID } from '../../utils/geo.js';
 
+function extractSubmissionItems(row) {
+  const sub = row?.submission;
+  const asg = row?.assignment;
+  if (!sub || !asg) return [];
+  const items = [];
+
+  (sub.files || []).forEach((f, idx) => {
+    items.push({
+      key: `file_${idx}_${f.name}`,
+      label: f.name || `File ${idx + 1}`,
+      kind: 'file',
+      url: f.url || '',
+    });
+  });
+
+  (asg.fields || []).forEach((field) => {
+    if (field.type === 'file_upload') return;
+    const val = sub.answers?.[field.id];
+    if (val === undefined || val === null || String(val).trim() === '') return;
+    const str = Array.isArray(val) ? val.join(', ') : String(val).trim();
+    if (/^https?:\/\//i.test(str) || field.type === 'url') {
+      items.push({
+        key: `field_${field.id}`,
+        label: field.label || 'Link Tugas',
+        kind: 'link',
+        url: str,
+      });
+    }
+  });
+
+  return items;
+}
+
 export function FasilitatorGrading({ induksiId }) {
-  const { data, currentUser, gradeSubmission } = useApp();
+  const { data, currentUser, gradeSubmission, gradeSubmissionsBatch, pushToast } = useApp();
   const [filterInduksi, setFilterInduksi] = useState(induksiId || 'all');
   const [filterAssignment, setFilterAssignment] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [query, setQuery] = useState('');
   const [skModalOpen, setSkModalOpen] = useState(false);
+
+  // Modal Preview File/Link & Jawaban
+  const [previewRow, setPreviewRow] = useState(null);
+
+  // Modal Penilaian Manual
+  const [gradeRow, setGradeRow] = useState(null);
+  const [score, setScore] = useState('');
+  const [itemScores, setItemScores] = useState({});
+  const [status, setStatus] = useState('graded');
+  const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
     setFilterInduksi(induksiId || 'all');
@@ -29,8 +83,6 @@ export function FasilitatorGrading({ induksiId }) {
     [data.induksiList]
   );
 
-  // Bangun seluruh pasangan (Peserta yang diplotting x Tugas pada Sesi Induksi)
-  // agar peserta yang BELUM mengumpulkan tetap muncul & tetap bisa dinilai
   const allRows = useMemo(() => {
     const myPlots = data.plotting.filter((p) => p.facilitatorId === currentUser?.id);
     const rows = [];
@@ -48,14 +100,14 @@ export function FasilitatorGrading({ induksiId }) {
         const sub = data.submissions.find(
           (s) => s.assignmentId === asg.id && s.participantId === plot.participantId
         );
-        const status = sub ? sub.status : 'not_submitted';
+        const rowStatus = sub ? sub.status : 'not_submitted';
         rows.push({
           rowKey: `${plot.induksiId}::${asg.id}::${plot.participantId}`,
           induksi,
           assignment: asg,
           peserta,
           submission: sub || null,
-          status,
+          status: rowStatus,
         });
       });
     });
@@ -81,40 +133,93 @@ export function FasilitatorGrading({ induksiId }) {
     });
   }, [allRows, filterInduksi, filterAssignment, filterStatus, query]);
 
-  const [selectedKey, setSelectedKey] = useState(filteredRows[0]?.rowKey || null);
-  const selectedRow =
-    filteredRows.find((r) => r.rowKey === selectedKey) || filteredRows[0] || null;
+  const openGradeModal = (row) => {
+    const items = extractSubmissionItems(row);
+    const savedItemScores = row.submission?.answers?._itemScores || {};
+    const initItems = {};
+    items.forEach((it) => {
+      initItems[it.key] = savedItemScores[it.key] ?? '';
+    });
+    setItemScores(initItems);
+    setScore(row.submission?.score ?? '');
+    setStatus(row.submission?.status === 'revision' ? 'revision' : 'graded');
+    setFeedback(row.submission?.feedback || '');
+    setGradeRow(row);
+  };
 
-  const [score, setScore] = useState(selectedRow?.submission?.score ?? '');
-  const [status, setStatus] = useState(
-    selectedRow?.submission?.status === 'revision' ? 'revision' : 'graded'
-  );
-  const [feedback, setFeedback] = useState(selectedRow?.submission?.feedback || '');
+  const gradeRowItems = useMemo(() => extractSubmissionItems(gradeRow), [gradeRow]);
+  const isPerItemMode =
+    (gradeRow?.assignment?.gradingMode || 'per_item') === 'per_item' && gradeRowItems.length > 0;
 
-  useEffect(() => {
-    setScore(selectedRow?.submission?.score ?? '');
-    setStatus(selectedRow?.submission?.status === 'revision' ? 'revision' : 'graded');
-    setFeedback(selectedRow?.submission?.feedback || '');
-  }, [
-    selectedRow?.rowKey,
-    selectedRow?.submission?.score,
-    selectedRow?.submission?.status,
-    selectedRow?.submission?.feedback,
-  ]);
+  const handleItemScoreChange = (key, val) => {
+    const next = { ...itemScores, [key]: val };
+    setItemScores(next);
+    const nums = gradeRowItems
+      .map((it) => next[it.key])
+      .filter((v) => v !== '' && v !== null && v !== undefined && !Number.isNaN(Number(v)))
+      .map(Number);
+    if (nums.length > 0) {
+      const avg = Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10;
+      setScore(String(avg));
+    } else {
+      setScore('');
+    }
+  };
 
-  const handleGrade = (e) => {
+  const handleSaveGrade = (e) => {
     e.preventDefault();
-    if (!selectedRow) return;
+    if (!gradeRow) return;
     gradeSubmission({
-      submissionId: selectedRow.submission?.id || null,
-      assignmentId: selectedRow.assignment.id,
-      induksiId: selectedRow.induksi.id,
-      participantId: selectedRow.peserta.id,
+      submissionId: gradeRow.submission?.id || null,
+      assignmentId: gradeRow.assignment.id,
+      induksiId: gradeRow.induksi.id,
+      participantId: gradeRow.peserta.id,
       score,
       status,
       feedback,
       gradedBy: currentUser?.id,
+      itemScores: isPerItemMode ? itemScores : undefined,
     });
+    setGradeRow(null);
+  };
+
+  const handleExcelImport = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = await parseGradingXlsx(file);
+      if (parsed.length === 0) {
+        pushToast('Tidak ada baris nilai valid di file Excel.', 'warning');
+      } else {
+        const entries = [];
+        parsed.forEach((p) => {
+          const matched = allRows.find(
+            (r) =>
+              r.peserta.accountNo.toUpperCase() === p.accountNo &&
+              (!p.assignmentCode || r.assignment.code.toLowerCase() === p.assignmentCode.toLowerCase()) &&
+              (!p.induksiCode || r.induksi.code.toLowerCase() === p.induksiCode.toLowerCase())
+          );
+          if (matched) {
+            entries.push({
+              assignmentId: matched.assignment.id,
+              induksiId: matched.induksi.id,
+              participantId: matched.peserta.id,
+              score: p.score,
+              status: p.status,
+              feedback: p.feedback,
+            });
+          }
+        });
+        if (entries.length === 0) {
+          pushToast('Tidak ada Nomor Akun / Kode Tugas yang cocok dengan peserta bimbingan Anda.', 'warning');
+        } else {
+          gradeSubmissionsBatch(entries, currentUser?.id);
+        }
+      }
+    } catch (err) {
+      pushToast(`Gagal membaca Excel nilai: ${err.message}`, 'warning');
+    }
+    e.target.value = '';
   };
 
   const myInduksiOptions = useMemo(() => {
@@ -133,19 +238,40 @@ export function FasilitatorGrading({ induksiId }) {
   }, [allRows, filterInduksi]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">
             Monitoring &amp; Penilaian Tugas Bimbingan
           </h2>
           <p className="text-sm text-slate-500">
-            Menampilkan seluruh peserta yang diplotting kepada Anda — baik yang sudah mengumpulkan maupun yang belum — dan semuanya dapat langsung dinilai.
+            Tabel ringkas peserta terplotting — preview file/link dalam pop-up, nilai manual atau import Excel.
           </p>
         </div>
-        <Button size="sm" variant="soft" icon={Timer} onClick={() => setSkModalOpen(true)}>
-          Paket &amp; Timer Studi Kasus
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={Download}
+            disabled={filteredRows.length === 0}
+            onClick={() => exportGradingXlsx(filteredRows, `Penilaian_${currentUser?.accountNo || 'Fasilitator'}`)}
+          >
+            Export / Template .xlsx
+          </Button>
+          <label className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-xl border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 cursor-pointer transition-colors">
+            <UploadCloud className="w-4 h-4" />
+            Import Nilai .xlsx
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleExcelImport}
+              className="hidden"
+            />
+          </label>
+          <Button size="sm" variant="soft" icon={Timer} onClick={() => setSkModalOpen(true)}>
+            Paket &amp; Timer Studi Kasus
+          </Button>
+        </div>
       </div>
 
       {/* Filter Bar */}
@@ -212,172 +338,343 @@ export function FasilitatorGrading({ induksiId }) {
           description="Pastikan Anda sudah diplotting peserta oleh Admin dan sudah ada penugasan yang dipublikasikan."
         />
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* Queue */}
-          <Card className="xl:col-span-4 space-y-2.5 max-h-[75vh] overflow-y-auto" padding="p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
-              Daftar Peserta &amp; Tugas ({filteredRows.length})
-            </p>
-            {filteredRows.map((row) => {
-              const active = selectedRow?.rowKey === row.rowKey;
-              const sub = row.submission;
-              return (
-                <button
-                  key={row.rowKey}
-                  type="button"
-                  onClick={() => setSelectedKey(row.rowKey)}
-                  className={`w-full p-3.5 rounded-2xl border text-left transition-all space-y-1.5 ${
-                    active
-                      ? 'bg-brand-50/80 border-brand-400 shadow-card'
-                      : 'bg-white border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-500">
-                      {row.induksi.code} • {row.assignment.code}
-                    </span>
-                    <Badge
-                      tone={
-                        row.status === 'graded'
-                          ? 'brand'
-                          : row.status === 'revision'
-                          ? 'warning'
-                          : row.status === 'submitted'
-                          ? 'info'
-                          : 'neutral'
-                      }
+        <Card padding="p-0" className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs sm:text-sm">
+              <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th className="px-3.5 py-3 text-center w-10">No</th>
+                  <th className="px-3.5 py-3 text-left">Nomor Akun</th>
+                  <th className="px-3.5 py-3 text-left">Nama Peserta</th>
+                  <th className="px-3.5 py-3 text-left">Tugas</th>
+                  <th className="px-3.5 py-3 text-left">File / Link</th>
+                  <th className="px-3.5 py-3 text-center">Status</th>
+                  <th className="px-3.5 py-3 text-center">Nilai Akhir</th>
+                  <th className="px-3.5 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {filteredRows.map((row, idx) => {
+                  const sub = row.submission;
+                  const items = extractSubmissionItems(row);
+                  return (
+                    <tr key={row.rowKey} className="hover:bg-slate-50/70">
+                      <td className="px-3.5 py-3 text-center text-slate-400 font-bold tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="px-3.5 py-3 font-bold tabular-nums text-slate-800">
+                        {row.peserta.accountNo}
+                      </td>
+                      <td className="px-3.5 py-3">
+                        <p className="font-semibold text-slate-900">{row.peserta.fullName}</p>
+                        <p className="text-[11px] text-slate-500">{row.peserta.prodi || '-'}</p>
+                      </td>
+                      <td className="px-3.5 py-3">
+                        <p className="font-semibold text-slate-800">
+                          {row.assignment.code} — {row.assignment.title}
+                        </p>
+                        <p className="text-[11px] text-slate-400">{row.induksi.code}</p>
+                      </td>
+                      <td className="px-3.5 py-3">
+                        {sub?.submittedAt ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={Eye}
+                            onClick={() => setPreviewRow(row)}
+                          >
+                            Preview ({items.length > 0 ? `${items.length} item` : 'Jawaban'})
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-slate-400 italic">Belum kumpul</span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-3 text-center">
+                        <Badge
+                          tone={
+                            row.status === 'graded'
+                              ? 'brand'
+                              : row.status === 'revision'
+                              ? 'warning'
+                              : row.status === 'submitted'
+                              ? 'info'
+                              : 'neutral'
+                          }
+                        >
+                          {row.status === 'graded'
+                            ? 'Sudah Dinilai'
+                            : row.status === 'revision'
+                            ? 'Perlu Revisi'
+                            : row.status === 'submitted'
+                            ? 'Menunggu Nilai'
+                            : 'Belum Kumpul'}
+                        </Badge>
+                      </td>
+                      <td className="px-3.5 py-3 text-center font-extrabold tabular-nums text-slate-900">
+                        {sub?.score !== null && sub?.score !== undefined ? sub.score : '-'}
+                      </td>
+                      <td className="px-3.5 py-3 text-right">
+                        <Button size="sm" icon={ClipboardCheck} onClick={() => openGradeModal(row)}>
+                          Nilai
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* Modal Preview File / Link / Jawaban Pop-Up */}
+      <Modal
+        open={Boolean(previewRow)}
+        onClose={() => setPreviewRow(null)}
+        title={
+          previewRow
+            ? `Preview Jawaban: ${previewRow.peserta.fullName} (${previewRow.assignment.code})`
+            : ''
+        }
+        description={
+          previewRow?.submission?.submittedAt
+            ? `Dikumpulkan pada ${formatDateTimeID(previewRow.submission.submittedAt)}`
+            : 'Belum mengumpulkan'
+        }
+        size="xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPreviewRow(null)}>
+              Tutup
+            </Button>
+            {previewRow ? (
+              <Button
+                icon={ClipboardCheck}
+                onClick={() => {
+                  const r = previewRow;
+                  setPreviewRow(null);
+                  openGradeModal(r);
+                }}
+              >
+                Lanjut Nilai Peserta Ini
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {previewRow ? (
+          <div className="space-y-4">
+            {extractSubmissionItems(previewRow).length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold uppercase text-slate-600">
+                  File &amp; Link Dikumpulkan
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {extractSubmissionItems(previewRow).map((it) => (
+                    <div
+                      key={it.key}
+                      className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"
                     >
-                      {row.status === 'graded'
-                        ? `Dinilai (${sub?.score ?? '-'})`
-                        : row.status === 'revision'
-                        ? 'Perlu Revisi'
-                        : row.status === 'submitted'
-                        ? 'Menunggu Nilai'
-                        : 'Belum Kumpul'}
-                    </Badge>
-                  </div>
-                  <p className="text-sm font-bold text-slate-900">{row.peserta.fullName}</p>
-                  <p className="text-xs text-slate-500 truncate">
-                    {row.peserta.accountNo} • {row.assignment.title}
-                  </p>
-                </button>
-              );
-            })}
-          </Card>
-
-          {/* Detail & Grading Form */}
-          {selectedRow ? (
-            <div className="xl:col-span-8 space-y-4">
-              <Card className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-slate-900 text-white">
-                        {selectedRow.assignment.code}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-500">
-                        {selectedRow.induksi.code} •{' '}
-                        {selectedRow.submission?.submittedAt
-                          ? `Dikumpulkan ${formatDateTimeID(selectedRow.submission.submittedAt)}`
-                          : 'Belum mengumpulkan melalui form'}
-                      </span>
+                      <span className="font-semibold text-slate-800 truncate">{it.label}</span>
+                      {it.url ? (
+                        <a
+                          href={it.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-brand-700 font-bold hover:underline shrink-0"
+                        >
+                          Buka
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      ) : (
+                        <Badge tone="neutral">File Terlampir</Badge>
+                      )}
                     </div>
-                    <h3 className="text-lg font-extrabold text-slate-900 mt-1.5">
-                      {selectedRow.peserta.fullName}
-                    </h3>
-                    <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1">
-                      <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
-                      {selectedRow.peserta.accountNo} • {selectedRow.assignment.title}
-                    </p>
-                  </div>
-                  <Badge tone="neutral" icon={FileText}>
-                    {selectedRow.submission?.files?.length || 0} Lampiran
-                  </Badge>
+                  ))}
                 </div>
+              </div>
+            ) : null}
 
-                {selectedRow.submission && selectedRow.submission.submittedAt ? (
-                  <DynamicFormRenderer
-                    fields={selectedRow.assignment.fields || []}
-                    values={selectedRow.submission.answers || {}}
-                    files={selectedRow.submission.files || []}
-                    readOnly
-                  />
-                ) : (
-                  <div className="p-5 rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 text-amber-900 flex items-start gap-3">
-                    <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="text-xs space-y-1">
-                      <p className="font-bold text-sm">Peserta Belum Mengumpulkan Tugas</p>
-                      <p className="leading-relaxed">
-                        Anda tetap dapat langsung memberikan nilai (mis. 0 atau nilai observasi
-                        pendampingan) serta catatan umpan balik di form penilaian di bawah ini.
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </Card>
+            <DynamicFormRenderer
+              fields={previewRow.assignment.fields || []}
+              values={previewRow.submission?.answers || {}}
+              files={previewRow.submission?.files || []}
+              readOnly
+            />
+          </div>
+        ) : null}
+      </Modal>
 
-              <Card>
-                <CardHeader
-                  title="Form Penilaian Fasilitator"
-                  description={`Berikan skor (0–${selectedRow.assignment.maxScore || 100}) dan catatan umpan balik untuk ${selectedRow.peserta.fullName}.`}
-                  className="mb-4"
-                />
-                <form onSubmit={handleGrade} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-600 uppercase">
-                        Skor Nilai (Maks. {selectedRow.assignment.maxScore || 100})
-                      </label>
+      {/* Modal Penilaian Manual + Rubrik Acuan */}
+      <Modal
+        open={Boolean(gradeRow)}
+        onClose={() => setGradeRow(null)}
+        title={
+          gradeRow
+            ? `Penilaian: ${gradeRow.peserta.fullName} — ${gradeRow.assignment.code}`
+            : ''
+        }
+        description={
+          gradeRow
+            ? `Nomor Akun: ${gradeRow.peserta.accountNo} • Sistem: ${
+                isPerItemMode ? 'Nilai per Item (Rata-rata)' : 'Nilai Keseluruhan'
+              }`
+            : ''
+        }
+        size="xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setGradeRow(null)}>
+              Batal
+            </Button>
+            <Button type="submit" form="fas-grade-form" icon={Save}>
+              Simpan Penilaian
+            </Button>
+          </>
+        }
+      >
+        {gradeRow ? (
+          <form id="fas-grade-form" onSubmit={handleSaveGrade} className="space-y-5">
+            {/* Rubrik Penilaian Acuan (Hanya Lihat) */}
+            {gradeRow.assignment.rubric?.rows?.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                  Rubrik Penilaian (Acuan — Masukkan Nilai Secara Manual)
+                </p>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="p-2.5 text-left border-r border-slate-200">
+                          Indikator / Nilai
+                        </th>
+                        {(gradeRow.assignment.rubric.levels || []).map((lvl) => (
+                          <th
+                            key={lvl}
+                            className="p-2.5 text-center font-extrabold border-r border-slate-200 last:border-r-0"
+                          >
+                            {lvl}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 bg-white">
+                      {gradeRow.assignment.rubric.rows.map((r) => (
+                        <tr key={r.id}>
+                          <td className="p-2.5 font-bold text-slate-800 border-r border-slate-200 align-top">
+                            {r.indicator}
+                          </td>
+                          {(gradeRow.assignment.rubric.levels || []).map((lvl) => (
+                            <td
+                              key={lvl}
+                              className="p-2.5 text-slate-600 border-r border-slate-200 last:border-r-0 align-top"
+                            >
+                              {r.descriptions?.[lvl] || '-'}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Penilaian Per Item File/Link jika mode per_item */}
+            {isPerItemMode ? (
+              <div className="space-y-2.5 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <p className="text-xs font-extrabold uppercase text-slate-700">
+                  Nilai Per File / Link ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
+                </p>
+                <div className="space-y-2">
+                  {gradeRowItems.map((it, idx) => (
+                    <div
+                      key={it.key}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-slate-200"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-slate-400 tabular-nums">
+                          {idx + 1}.
+                        </span>
+                        <span className="text-xs font-semibold text-slate-800 truncate">
+                          {it.label}
+                        </span>
+                        {it.url ? (
+                          <a
+                            href={it.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:underline shrink-0"
+                          >
+                            Preview
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : null}
+                      </div>
                       <input
                         type="number"
                         min={0}
-                        max={selectedRow.assignment.maxScore || 100}
+                        max={gradeRow.assignment.maxScore || 100}
                         required
-                        value={score}
-                        onChange={(e) => setScore(e.target.value)}
-                        className="w-full h-11 px-4 rounded-xl border border-slate-200 text-base font-extrabold tabular-nums focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                        placeholder="Nilai"
+                        value={itemScores[it.key] ?? ''}
+                        onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
+                        className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600"
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-600 uppercase">
-                        Status Penilaian
-                      </label>
-                      <select
-                        value={status}
-                        onChange={(e) => setStatus(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm font-semibold focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
-                      >
-                        <option value="graded">Selesai Dinilai (Disetujui)</option>
-                        <option value="revision">Perlu Revisi Peserta</option>
-                      </select>
-                    </div>
-                  </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-600 uppercase">
-                      Umpan Balik / Catatan Fasilitator
-                    </label>
-                    <textarea
-                      rows={3}
-                      required
-                      placeholder="Tuliskan apresiasi atau catatan perbaikan untuk peserta..."
-                      value={feedback}
-                      onChange={(e) => setFeedback(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
-                    />
-                  </div>
-
-                  <div className="flex justify-end">
-                    <Button type="submit" icon={Save}>
-                      Simpan Penilaian
-                    </Button>
-                  </div>
-                </form>
-              </Card>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-600 uppercase">
+                  {isPerItemMode
+                    ? `Nilai Akhir Rata-Rata (Maks. ${gradeRow.assignment.maxScore || 100})`
+                    : `Skor Nilai (Maks. ${gradeRow.assignment.maxScore || 100})`}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={gradeRow.assignment.maxScore || 100}
+                  required
+                  value={score}
+                  onChange={(e) => setScore(e.target.value)}
+                  className="w-full h-11 px-4 rounded-xl border border-slate-200 text-base font-extrabold tabular-nums focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-600 uppercase">
+                  Status Penilaian
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm font-semibold focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                >
+                  <option value="graded">Selesai Dinilai (Disetujui)</option>
+                  <option value="revision">Perlu Revisi Peserta</option>
+                </select>
+              </div>
             </div>
-          ) : null}
-        </div>
-      )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase">
+                Umpan Balik / Catatan Fasilitator
+              </label>
+              <textarea
+                rows={3}
+                required
+                placeholder="Tuliskan apresiasi atau catatan perbaikan untuk peserta..."
+                value={feedback}
+                onChange={(e) => setFeedback(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+              />
+            </div>
+          </form>
+        ) : null}
+      </Modal>
 
       <Modal
         open={skModalOpen}

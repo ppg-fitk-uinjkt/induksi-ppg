@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import {
   Plus,
-  MapPin,
   UserCheck,
   Edit3,
   FolderPlus,
-  Radio,
   CalendarDays,
   ExternalLink,
   Video,
@@ -25,10 +23,7 @@ const emptyForm = {
   startAt: '2027-01-12T08:00',
   endAt: '2027-01-12T16:00',
   locationName: 'Gedung FITK UIN Syarif Hidayatullah Jakarta',
-  lat: -6.3065,
-  lng: 106.7538,
-  radiusM: 250,
-  attendanceMode: 'gps',
+  attendanceMode: 'facilitator',
   baReporterScheme: 'inherit',
   status: 'open',
   taskFolderUrl: '',
@@ -61,9 +56,7 @@ export function InduksiManager() {
     if (!form.code.trim() || !form.title.trim()) return;
     saveInduksi({
       ...form,
-      lat: Number(form.lat),
-      lng: Number(form.lng),
-      radiusM: Number(form.radiusM) || 200,
+      attendanceMode: 'facilitator',
     });
     setModalOpen(false);
   };
@@ -74,7 +67,7 @@ export function InduksiManager() {
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">Manajemen Sesi Induksi</h2>
           <p className="text-sm text-slate-500">
-            Buat, buka/tutup sesi, atur koordinat GPS, serta pilih mode absensi (Mandiri GPS atau Oleh Fasilitator).
+            Buat, buka/tutup sesi, serta atur jadwal &amp; folder Google Drive. Seluruh presensi dicatat oleh Fasilitator.
           </p>
         </div>
         <Button icon={Plus} onClick={openCreate}>
@@ -140,9 +133,6 @@ export function InduksiManager() {
                   <p>
                     <span className="font-semibold text-slate-800">Lokasi:</span> {sesi.locationName}
                   </p>
-                  <p className="tabular-nums">
-                    <span className="font-semibold text-slate-800">Titik GPS:</span> {sesi.lat}, {sesi.lng} (Radius {sesi.radiusM} m)
-                  </p>
                   <p className="flex items-center gap-1.5 text-brand-800 font-semibold pt-0.5">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Folder otomatis: /{sesi.code} - {sesi.title}
@@ -174,51 +164,13 @@ export function InduksiManager() {
                 </div>
               </div>
 
-              {/* Controls: Attendance Mode & Session Status */}
+              {/* Controls: Session Status */}
               <div className="pt-3 border-t border-slate-100 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-600 uppercase tracking-wide flex items-center gap-1.5">
-                    <Radio className="w-3.5 h-3.5 text-brand-700" />
-                    Mode Presensi:
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-600 flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-brand-700" />
+                    Presensi: Oleh Fasilitator
                   </span>
-                  <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/70">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateInduksiPatch(
-                          sesi.id,
-                          { attendanceMode: 'gps' },
-                          `Presensi ${sesi.code} diubah ke Presensi Mandiri.`
-                        )
-                      }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                        sesi.attendanceMode === 'gps'
-                          ? 'bg-white text-brand-800 shadow-card border border-slate-200/70'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                    >
-                      <MapPin className="w-3.5 h-3.5" />
-                      Presensi Mandiri
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateInduksiPatch(
-                          sesi.id,
-                          { attendanceMode: 'facilitator' },
-                          `Absensi ${sesi.code} diubah ke Oleh Fasilitator.`
-                        )
-                      }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                        sesi.attendanceMode === 'facilitator'
-                          ? 'bg-white text-sky-800 shadow-card border border-slate-200/70'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      Oleh Fasilitator
-                    </button>
-                  </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
@@ -413,40 +365,6 @@ export function InduksiManager() {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600">Latitude GPS</label>
-              <input
-                type="number"
-                step="0.0001"
-                value={form.lat}
-                onChange={(e) => setForm({ ...form, lat: e.target.value })}
-                className={`${inputCls} tabular-nums`}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600">Longitude GPS</label>
-              <input
-                type="number"
-                step="0.0001"
-                value={form.lng}
-                onChange={(e) => setForm({ ...form, lng: e.target.value })}
-                className={`${inputCls} tabular-nums`}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600">Radius (Meter)</label>
-              <input
-                type="number"
-                min={50}
-                max={5000}
-                value={form.radiusM}
-                onChange={(e) => setForm({ ...form, radiusM: e.target.value })}
-                className={`${inputCls} tabular-nums`}
-              />
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-600">
@@ -474,18 +392,7 @@ export function InduksiManager() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600">Mode Presensi</label>
-              <select
-                value={form.attendanceMode}
-                onChange={(e) => setForm({ ...form, attendanceMode: e.target.value })}
-                className={inputCls}
-              >
-                <option value="gps">Presensi Mandiri (Lokasi)</option>
-                <option value="facilitator">Oleh Fasilitator (Sesuai Plotting)</option>
-              </select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-600">Pembuat Berita Acara</label>
               <select

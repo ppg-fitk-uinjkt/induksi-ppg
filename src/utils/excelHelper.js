@@ -517,3 +517,99 @@ export async function parsePesertaXlsx(file) {
     })
     .filter((r) => r.accountNo && r.fullName && r.nik);
 }
+
+// --- FASILITATOR GRADING EXCEL EXPORT / TEMPLATE & IMPORT ---
+
+const GRADING_HEADERS = [
+  'Nomor Akun',
+  'NIM',
+  'Nama Lengkap',
+  'Bidang Studi',
+  'Kode Induksi',
+  'Kode Tugas',
+  'Judul Tugas',
+  'Nilai',
+  'Status (graded/revision)',
+  'Catatan Fasilitator',
+];
+
+export function exportGradingXlsx(rows = [], fileLabel = 'Penilaian_Fasilitator') {
+  const sheetRows = rows.map((r) => ({
+    'Nomor Akun': r.peserta?.accountNo || '',
+    NIM: r.peserta?.nim || r.peserta?.accountNo || '',
+    'Nama Lengkap': r.peserta?.fullName || '',
+    'Bidang Studi': r.peserta?.prodi || '-',
+    'Kode Induksi': r.induksi?.code || '',
+    'Kode Tugas': r.assignment?.code || '',
+    'Judul Tugas': r.assignment?.title || '',
+    Nilai: r.submission?.score ?? '',
+    'Status (graded/revision)': r.submission?.status === 'revision' ? 'revision' : 'graded',
+    'Catatan Fasilitator': r.submission?.feedback || '',
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(sheetRows, { header: GRADING_HEADERS });
+  // Format kolom Nomor Akun & NIM sebagai Teks
+  [0, 1].forEach((colIdx) => {
+    for (let r = 1; r <= sheetRows.length + 20; r++) {
+      const ref = XLSX.utils.encode_cell({ r, c: colIdx });
+      if (ws[ref]) {
+        ws[ref].t = 's';
+        ws[ref].z = '@';
+      }
+    }
+  });
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 28 },
+    { wch: 10 },
+    { wch: 22 },
+    { wch: 36 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Penilaian_Tugas');
+  XLSX.writeFile(wb, `${fileLabel}.xlsx`);
+}
+
+export async function parseGradingXlsx(file) {
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const firstSheet = wb.Sheets[wb.SheetNames[0]];
+  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: false });
+
+  return rawRows
+    .map((row) => {
+      const getVal = (...keys) => {
+        for (const k of keys) {
+          const foundKey = Object.keys(row).find(
+            (rk) => rk.trim().toLowerCase() === k.toLowerCase()
+          );
+          if (foundKey !== undefined && String(row[foundKey]).trim() !== '') {
+            return String(row[foundKey]).trim();
+          }
+        }
+        return '';
+      };
+
+      const accountNo = getVal('Nomor Akun', 'No Akun', 'accountNo', 'account_no').toUpperCase();
+      const assignmentCode = getVal('Kode Tugas', 'assignmentCode', 'code');
+      const induksiCode = getVal('Kode Induksi', 'induksiCode');
+      const scoreRaw = getVal('Nilai', 'Skor', 'score');
+      const statusRaw = getVal('Status (graded/revision)', 'Status', 'status').toLowerCase();
+      const feedback = getVal('Catatan Fasilitator', 'Catatan', 'feedback');
+
+      return {
+        accountNo,
+        assignmentCode,
+        induksiCode,
+        score: scoreRaw === '' ? null : Number(scoreRaw),
+        status: statusRaw === 'revision' ? 'revision' : 'graded',
+        feedback,
+      };
+    })
+    .filter((r) => r.accountNo && r.score !== null && !Number.isNaN(r.score));
+}

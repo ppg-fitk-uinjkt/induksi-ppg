@@ -131,11 +131,15 @@ export function BATemplateManager() {
   const [mirrorSigPreview, setMirrorSigPreview] = useState('');
   const [pendingFile, setPendingFile] = useState(null);
   const [generatingTemplate, setGeneratingTemplate] = useState(false);
-  const [templateGenerated, setTemplateGenerated] = useState(false);
+  const [templateGenerated, setTemplateGenerated] = useState(() =>
+    Boolean(data.baTemplate?.rawContent?.trim())
+  );
 
   const loadTemplateItem = (item) => {
     const ind = data.induksiList.find((i) => i.id === item.induksiId);
     setSelectedKey(item.scopeKey);
+    setPendingFile(null);
+    setTemplateGenerated(Boolean(item.rawContent?.trim()));
     setDraft({
       ...JSON.parse(JSON.stringify(item)),
       baReporterScheme:
