@@ -53,7 +53,7 @@ export async function parseFacilitatorXlsx(file) {
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array' });
   const firstSheet = wb.Sheets[wb.SheetNames[0]];
-  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: false });
 
   return rawRows
     .map((row) => {
@@ -248,7 +248,7 @@ export async function parsePlottingXlsx(
   const wb = XLSX.read(buffer, { type: 'array' });
   const sheetName =
     wb.SheetNames.find((n) => n.toLowerCase().includes('plotting')) || wb.SheetNames[0];
-  const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+  const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '', raw: false });
 
   return rawRows
     .map((row, index) => {
@@ -422,6 +422,16 @@ export function downloadPesertaTemplateXlsx() {
   ];
 
   const ws = XLSX.utils.json_to_sheet(sampleRows, { header: PESERTA_HEADERS });
+  // Paksa kolom nomor (Nomor Akun=0, NIK=1, NIM=2, Nomor Wali Kelas=7) bertipe Teks (@) agar angka 0 / 16 digit tidak hilang
+  [0, 1, 2, 7].forEach((colIdx) => {
+    for (let r = 1; r <= sampleRows.length + 50; r++) {
+      const ref = XLSX.utils.encode_cell({ r, c: colIdx });
+      if (ws[ref]) {
+        ws[ref].t = 's';
+        ws[ref].z = '@';
+      }
+    }
+  });
   ws['!cols'] = [
     { wch: 16 },
     { wch: 20 },
@@ -469,7 +479,7 @@ export async function parsePesertaXlsx(file) {
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array' });
   const firstSheet = wb.Sheets[wb.SheetNames[0]];
-  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: false });
 
   return rawRows
     .map((row) => {

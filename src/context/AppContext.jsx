@@ -568,25 +568,25 @@ export function AppProvider({ children }) {
           [induksiId]: participantId || null,
         },
       }));
-      // Sync is_ketua_kelas flags for this induksi to Google Sheets
-      data.plotting
+      const ketuaRecords = data.plotting
         .filter((p) => p.induksiId === induksiId)
-        .forEach((p) => {
-          pushToGas('entity.upsert', {
-            sheet: 'Plotting',
-            keyCol: 'id',
-            record: {
-              id: p.id,
-              induksi_id: p.induksiId,
-              facilitator_id: p.facilitatorId,
-              participant_id: p.participantId,
-              is_ketua_kelas: p.participantId === participantId,
-              participant_folder_id: p.participantFolderId || '',
-              assigned_at: p.assignedAt || nowWibIso(),
-              assigned_by: p.assignedBy || currentUser?.id || 'adm-1',
-            },
-          });
+        .map((p) => ({
+          id: p.id,
+          induksi_id: p.induksiId,
+          facilitator_id: p.facilitatorId,
+          participant_id: p.participantId,
+          is_ketua_kelas: p.participantId === participantId,
+          participant_folder_id: p.participantFolderId || '',
+          assigned_at: p.assignedAt || nowWibIso(),
+          assigned_by: p.assignedBy || currentUser?.id || 'adm-1',
+        }));
+      if (ketuaRecords.length > 0) {
+        pushToGas('entity.upsertBatch', {
+          sheet: 'Plotting',
+          keyCol: 'id',
+          records: ketuaRecords,
         });
+      }
       pushToast(
         participantId
           ? 'Ketua Kelas berhasil ditetapkan untuk sesi ini.'
@@ -705,11 +705,11 @@ export function AppProvider({ children }) {
       replacedRows.forEach((r) => {
         pushToGas('entity.delete', { sheet: 'Plotting', keyCol: 'id', keyVal: r.id });
       });
-      added.forEach((p) => {
-        pushToGas('entity.upsert', {
+      if (added.length > 0) {
+        pushToGas('entity.upsertBatch', {
           sheet: 'Plotting',
           keyCol: 'id',
-          record: {
+          records: added.map((p) => ({
             id: p.id,
             induksi_id: p.induksiId,
             facilitator_id: p.facilitatorId,
@@ -718,9 +718,9 @@ export function AppProvider({ children }) {
             participant_folder_id: '',
             assigned_at: p.assignedAt,
             assigned_by: p.assignedBy,
-          },
+          })),
         });
-      });
+      }
       pushToast(`${participantIds.length} peserta berhasil diplotting & folder pribadi disiapkan.`, 'success');
     },
     [data.plotting, data.ketuaKelasByInduksi, currentUser?.id, pushToast, pushToGas]
@@ -788,11 +788,11 @@ export function AppProvider({ children }) {
       replacedRows.forEach((r) => {
         pushToGas('entity.delete', { sheet: 'Plotting', keyCol: 'id', keyVal: r.id });
       });
-      added.forEach((p) => {
-        pushToGas('entity.upsert', {
+      if (added.length > 0) {
+        pushToGas('entity.upsertBatch', {
           sheet: 'Plotting',
           keyCol: 'id',
-          record: {
+          records: added.map((p) => ({
             id: p.id,
             induksi_id: p.induksiId,
             facilitator_id: p.facilitatorId,
@@ -801,9 +801,9 @@ export function AppProvider({ children }) {
             participant_folder_id: '',
             assigned_at: p.assignedAt,
             assigned_by: p.assignedBy,
-          },
+          })),
         });
-      });
+      }
 
       pushToast(
         `${validRows.length} plotting peserta berhasil diimpor dari Excel & folder pribadi disiapkan.`,
@@ -1096,13 +1096,13 @@ export function AppProvider({ children }) {
         );
         return { ...prev, attendance: [...added, ...remaining] };
       });
-      added.forEach((a) => {
-        pushToGas('entity.upsert', {
+      if (added.length > 0) {
+        pushToGas('entity.upsertBatch', {
           sheet: 'Attendance',
           keyCol: 'id',
-          record: toAttendanceRecord(a),
+          records: added.map(toAttendanceRecord),
         });
-      });
+      }
       pushToast('Daftar presensi peserta berhasil disimpan.', 'success');
     },
     [data.attendance, isReadOnlyInspect, pushToast, pushToGas, toAttendanceRecord]

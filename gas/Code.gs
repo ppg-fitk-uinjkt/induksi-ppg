@@ -310,7 +310,39 @@ function readSheetObjects_(sheetName) {
   return out;
 }
 
-function upsertSheetRow_(sheetName, keyCol, recordObj) {
+const TEXT_NUMBER_COLS_ = {
+  id: true,
+  account_no: true,
+  nim: true,
+  nik_last4: true,
+  nomor_wali_kelas: true,
+  doc_number: true,
+  code: true,
+  induksi_id: true,
+  facilitator_id: true,
+  participant_id: true,
+  assignment_id: true,
+  template_id: true,
+  paket_id: true,
+  recorded_by: true,
+  graded_by: true,
+  assigned_by: true,
+  created_by: true,
+};
+
+function applyTextFormatForColumns_(sheet, headers, startRow, numRows) {
+  if (numRows < 1) return;
+  for (let c = 0; c < headers.length; c++) {
+    if (TEXT_NUMBER_COLS_[headers[c]]) {
+      sheet.getRange(startRow, c + 1, numRows, 1).setNumberFormat('@');
+    }
+  }
+}
+
+function upsertBatchRows_(sheetName, keyCol, records) {
+  const list = records || [];
+  if (list.length === 0) return { count: 0, updated: 0, inserted: 0 };
+
   const ss = getSpreadsheet_();
   let sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
@@ -322,23 +354,56 @@ function upsertSheetRow_(sheetName, keyCol, recordObj) {
     return String(h || '').trim();
   });
   const keyIdx = headers.indexOf(keyCol);
-  const keyVal = String(recordObj[keyCol] || '').trim();
 
-  const rowValues = headers.map(function (h) {
-    return recordObj[h] !== undefined && recordObj[h] !== null ? recordObj[h] : '';
-  });
+  // Format seluruh kolom nomor/ID menjadi Teks (@) agar angka 0 di depan & 16 digit tidak hilang
+  const maxRows = Math.max(sheet.getLastRow(), 2);
+  applyTextFormatForColumns_(sheet, headers, 2, maxRows - 1);
 
-  if (keyIdx >= 0 && keyVal && sheet.getLastRow() >= 2) {
-    const allIds = sheet.getRange(2, keyIdx + 1, sheet.getLastRow() - 1, 1).getValues();
-    for (let i = 0; i < allIds.length; i++) {
-      if (String(allIds[i][0] || '').trim() === keyVal) {
-        sheet.getRange(i + 2, 1, 1, headers.length).setValues([rowValues]);
-        return true;
-      }
+  const lastRow = sheet.getLastRow();
+  const existingData =
+    lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
+  const rowIndexByKey = {};
+  if (keyIdx >= 0) {
+    for (let i = 0; i < existingData.length; i++) {
+      const k = String(existingData[i][keyIdx] || '').trim();
+      if (k) rowIndexByKey[k] = i;
     }
   }
-  sheet.appendRow(rowValues);
-  return true;
+
+  let updated = 0;
+  const toAppend = [];
+
+  for (let r = 0; r < list.length; r++) {
+    const rec = list[r] || {};
+    const kVal = String(rec[keyCol] || '').trim();
+    const rowValues = headers.map(function (h) {
+      const v = rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+      return TEXT_NUMBER_COLS_[h] && v !== '' ? String(v) : v;
+    });
+
+    if (kVal && rowIndexByKey[kVal] !== undefined) {
+      existingData[rowIndexByKey[kVal]] = rowValues;
+      updated++;
+    } else {
+      toAppend.push(rowValues);
+    }
+  }
+
+  if (updated > 0 && existingData.length > 0) {
+    applyTextFormatForColumns_(sheet, headers, 2, existingData.length);
+    sheet.getRange(2, 1, existingData.length, headers.length).setValues(existingData);
+  }
+  if (toAppend.length > 0) {
+    const appendStart = Math.max(sheet.getLastRow() + 1, 2);
+    applyTextFormatForColumns_(sheet, headers, appendStart, toAppend.length);
+    sheet.getRange(appendStart, 1, toAppend.length, headers.length).setValues(toAppend);
+  }
+
+  return { count: list.length, updated: updated, inserted: toAppend.length };
+}
+
+function upsertSheetRow_(sheetName, keyCol, recordObj) {
+  return upsertBatchRows_(sheetName, keyCol, [recordObj]);
 }
 
 function deleteSheetRowsByCol_(sheetName, colName, matchValue) {
@@ -363,29 +428,28 @@ function deleteSheetRowsByCol_(sheetName, colName, matchValue) {
 
 function upsertUsersBatch_(usersArray) {
   const list = usersArray || [];
-  list.forEach(function (u) {
+  const records = list.map(function (u) {
     const passRaw = String(u.nik || u.password || u.accountNo || '').trim();
     const nikLast4 = passRaw.length >= 4 ? passRaw.slice(-4) : passRaw;
-    const rowObj = {
+    return {
       id: u.id,
-      account_no: u.accountNo,
-      nim: u.nim || u.accountNo,
+      account_no: String(u.accountNo || ''),
+      nim: String(u.nim || u.accountNo || ''),
       password_hash: u.password_hash || (passRaw ? sha256Hex_(passRaw) : ''),
-      nik_last4: nikLast4,
+      nik_last4: String(nikLast4),
       full_name: u.fullName,
       role: u.role,
       email: u.email || '',
       prodi: u.prodi || '',
       kelas: u.kelas || '',
       nama_wali_kelas: u.namaWaliKelas || '',
-      nomor_wali_kelas: u.nomorWaliKelas || '',
+      nomor_wali_kelas: String(u.nomorWaliKelas || ''),
       source: u.source || 'manual',
       is_active: u.isActive !== false,
       created_at: u.createdAt || nowWibIso_(),
     };
-    upsertSheetRow_('Users', 'id', rowObj);
   });
-  return { count: list.length };
+  return upsertBatchRows_('Users', 'id', records);
 }
 
 function pullAllDatabase_() {
@@ -634,6 +698,10 @@ function doPost(e) {
       case 'entity.upsert': {
         upsertSheetRow_(payload.sheet, payload.keyCol || 'id', payload.record || {});
         return jsonResponse_(true, 'Data disimpan ke sheet ' + payload.sheet);
+      }
+      case 'entity.upsertBatch': {
+        const batchRes = upsertBatchRows_(payload.sheet, payload.keyCol || 'id', payload.records || []);
+        return jsonResponse_(true, 'Batch data disimpan ke sheet ' + payload.sheet, batchRes);
       }
       case 'entity.delete': {
         const cnt = deleteSheetRowsByCol_(payload.sheet, payload.keyCol || 'id', payload.keyVal);

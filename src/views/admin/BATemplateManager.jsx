@@ -3,7 +3,6 @@ import {
   Save,
   Plus,
   Trash2,
-  Sparkles,
   UploadCloud,
   Link2,
   ScanText,
@@ -13,6 +12,8 @@ import {
   ArrowUp,
   ArrowDown,
   Copy,
+  Database,
+  Edit3,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { FIELD_TYPES } from '../../data/seedData.js';
@@ -22,6 +23,7 @@ import {
   extractPlaceholders,
   keyToLabel,
 } from '../../utils/templateParser.js';
+import { nowWibIso } from '../../utils/geo.js';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
@@ -41,17 +43,40 @@ const DEFAULT_SIG = {
   offsetY: 4,
 };
 
-function createEmptyBAField(type = 'paragraph') {
+// Header sistem yang saling terhubung dan tersedia untuk dipilih pada mapping {{}}
+const SYSTEM_HEADER_OPTIONS = [
+  { key: 'Nomor Surat', label: 'Nomor Surat (Otomatis Urutan)' },
+  { key: 'Hari', label: 'Hari (Real-time WIB saat submit)' },
+  { key: 'Tanggal', label: 'Tanggal (Real-time WIB saat submit)' },
+  { key: 'Bulan', label: 'Bulan (Real-time WIB saat submit)' },
+  { key: 'Tahun', label: 'Tahun (Real-time WIB saat submit)' },
+  { key: 'Hari, Tanggal', label: 'Hari, Tanggal Lengkap (Real-time WIB)' },
+  { key: 'Bidang Studi', label: 'Bidang Studi (dari Plotting Peserta)' },
+  { key: 'Fasilitator', label: 'Nama Fasilitator (dari Plotting)' },
+  { key: 'Nama Fasilitator', label: 'Nama Lengkap Fasilitator' },
+  { key: 'Link Folder Tugas', label: 'Link Folder Tugas (Google Drive Sesi)' },
+  { key: 'Link Rekaman', label: 'Link Folder Rekaman (Google Drive Sesi)' },
+  { key: 'Data Presensi', label: 'Tabel Data Presensi Peserta' },
+  { key: 'Data Tugas', label: 'Tabel Data Tugas & Nilai' },
+  { key: 'Rekapitulasi Nilai', label: 'Tabel Rekapitulasi Nilai Rata-Rata' },
+  { key: 'QR Code', label: 'QR Code Verifikasi Keabsahan' },
+];
+
+const SYSTEM_KEYS_LOWER = new Map(
+  SYSTEM_HEADER_OPTIONS.map((o) => [o.key.toLowerCase(), o.key])
+);
+
+function createEmptyBAField(type = 'paragraph', tagKey = '') {
   const needsOptions = ['radio', 'checkbox', 'select'].includes(type);
   const id = `ba-f-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
   return {
     id,
-    tagKey: `field_${Math.random().toString(36).slice(2, 6)}`,
+    tagKey: tagKey || `field_${Math.random().toString(36).slice(2, 6)}`,
     type,
-    label: 'Pertanyaan Berita Acara Baru',
+    label: tagKey ? keyToLabel(tagKey) : 'Pertanyaan Berita Acara Baru',
     description: '',
-    placeholder: '',
-    required: false,
+    placeholder: tagKey ? `Isi nilai untuk {{${tagKey}}}...` : '',
+    required: true,
     options: needsOptions ? ['Opsi 1', 'Opsi 2'] : undefined,
   };
 }
@@ -59,8 +84,9 @@ function createEmptyBAField(type = 'paragraph') {
 export function BATemplateManager() {
   const { data, saveBATemplate, updateSiteSettings, updateInduksiPatch, pushToast } = useApp();
   const [filterInduksiId, setFilterInduksiId] = useState('all');
+  const [activeStep, setActiveStep] = useState(1);
 
-  // Gabungkan Master Template + semua Template per-Induksi menjadi daftar yang seragam seperti Form Builder Tugas
+  // Gabungkan Master Template + semua Template per-Induksi
   const templateItems = useMemo(() => {
     const masterItem = {
       ...data.baTemplate,
@@ -97,6 +123,7 @@ export function BATemplateManager() {
     induksiId: 'master',
     baReporterScheme: data.siteSettings?.baReporterScheme || 'facilitator',
     signatureConfig: { ...DEFAULT_SIG, ...(data.baTemplate.signatureConfig || {}) },
+    placeholderMappings: data.baTemplate.placeholderMappings || {},
   }));
   const [mirrorValues, setMirrorValues] = useState({});
   const [mirrorSigPreview, setMirrorSigPreview] = useState('');
@@ -111,6 +138,7 @@ export function BATemplateManager() {
           ? data.siteSettings?.baReporterScheme || 'facilitator'
           : ind?.baReporterScheme || 'inherit',
       signatureConfig: { ...DEFAULT_SIG, ...(item.signatureConfig || {}) },
+      placeholderMappings: item.placeholderMappings || {},
     });
   };
 
@@ -140,21 +168,59 @@ export function BATemplateManager() {
         : `BERITA ACARA ${ind?.code?.toUpperCase() || 'INDUKSI'}`,
       baReporterScheme: ind?.baReporterScheme || 'inherit',
       signatureConfig: { ...DEFAULT_SIG, ...(base.signatureConfig || {}) },
+      placeholderMappings: base.placeholderMappings || {},
     };
     setSelectedKey(targetInduksiId);
     setDraft(nextDraft);
     pushToast(
       sourceItem
-        ? `Template BA disalin untuk ${ind?.code}. Klik Simpan untuk menerapkan.`
+        ? `Template BA disalin untuk ${ind?.code}. Klik Simpan Semua Konfigurasi untuk menerapkan.`
         : `Draft template BA baru untuk ${ind?.code} siap disusun.`,
       'info'
     );
   };
 
   const detected = useMemo(() => extractPlaceholders(draft.rawContent || ''), [draft.rawContent]);
-  const autoDetected = detected.filter((d) => d.isAutoFill);
-  const customDetected = detected.filter((d) => !d.isAutoFill);
   const sig = draft.signatureConfig || DEFAULT_SIG;
+
+  // Tentukan mapping efektif untuk setiap {{tag}} yang terdeteksi
+  const getTagMapping = (tagObj) => {
+    const saved = draft.placeholderMappings?.[tagObj.key];
+    if (saved) return saved;
+    const matchedSystem = SYSTEM_KEYS_LOWER.get(tagObj.key.toLowerCase());
+    if (matchedSystem) {
+      return { source: 'system', systemField: matchedSystem };
+    }
+    return { source: 'manual', systemField: '' };
+  };
+
+  const setTagMapping = (tagKey, nextMapping) => {
+    setDraft((prev) => {
+      const nextMappings = {
+        ...(prev.placeholderMappings || {}),
+        [tagKey]: nextMapping,
+      };
+      let nextFields = [...(prev.extraFields || [])];
+      if (nextMapping.source === 'manual') {
+        const exists = nextFields.some(
+          (f) => f.tagKey?.toLowerCase() === tagKey.toLowerCase()
+        );
+        if (!exists) {
+          nextFields.push(createEmptyBAField('paragraph', tagKey));
+        }
+      } else {
+        // Jika dipindah ke Ambil dari Sistem, hapus dari form manual jika tadinya otomatis dibuat
+        nextFields = nextFields.filter(
+          (f) => f.tagKey?.toLowerCase() !== tagKey.toLowerCase()
+        );
+      }
+      return {
+        ...prev,
+        placeholderMappings: nextMappings,
+        extraFields: nextFields,
+      };
+    });
+  };
 
   const updateSig = (patch) => {
     setDraft((prev) => ({
@@ -173,7 +239,7 @@ export function BATemplateManager() {
 
   const handleFieldTypeChange = (idx, nextType) => {
     const current = draft.extraFields[idx];
-    const base = createEmptyBAField(nextType);
+    const base = createEmptyBAField(nextType, current.tagKey);
     updateField(idx, {
       ...base,
       id: current.id,
@@ -235,37 +301,12 @@ export function BATemplateManager() {
       reader.readAsText(file);
     } else {
       setDraft((prev) => ({ ...prev, sourceMode: 'upload', sourceFileName: file.name }));
-      pushToast(`File "${file.name}" dilampirkan. Paste teksnya untuk deteksi {{...}}.`, 'info');
+      pushToast(
+        `File "${file.name}" dilampirkan. Tempel isi teksnya di bawah agar tanda {{...}} terbaca otomatis.`,
+        'info'
+      );
     }
     e.target.value = '';
-  };
-
-  const syncCustomTagsToForm = () => {
-    if (customDetected.length === 0) {
-      pushToast('Tidak ada tag kustom baru.', 'info');
-      return;
-    }
-    const existingKeys = new Set((draft.extraFields || []).map((f) => f.tagKey).filter(Boolean));
-    const additions = customDetected
-      .filter((d) => !existingKeys.has(d.key))
-      .map((d) => ({
-        id: `ba-f-${d.key}-${Date.now()}`,
-        tagKey: d.key,
-        type: 'paragraph',
-        label: keyToLabel(d.key),
-        placeholder: `Isi nilai untuk {{${d.key}}}...`,
-        required: true,
-      }));
-    if (additions.length === 0) {
-      pushToast('Semua tag kustom sudah ada di form.', 'info');
-      return;
-    }
-    setDraft((prev) => ({
-      ...prev,
-      extraFields: [...(prev.extraFields || []), ...additions],
-      detectedTags: detected.map((d) => d.key),
-    }));
-    pushToast(`${additions.length} field baru ditambahkan otomatis!`, 'success');
   };
 
   const handleSave = () => {
@@ -297,7 +338,7 @@ export function BATemplateManager() {
     docNumber: `${draft.docPrefix}/${(targetInduksi?.code || 'IND1').replace(/\s+/g, '').toUpperCase()}/001`,
     reporterRole:
       draft.baReporterScheme === 'ketua_kelas' ? 'Ketua Kelas' : 'Fasilitator Pendamping',
-    signedAt: new Date().toISOString(),
+    signedAt: nowWibIso(),
     facilitatorSignature: mirrorSigPreview,
     signatureConfig: sig,
     autoSnapshot: {
@@ -314,8 +355,10 @@ export function BATemplateManager() {
         draft.baReporterScheme === 'ketua_kelas'
           ? 'Nama Ketua Kelas'
           : 'Dr. Nama Fasilitator, M.Pd.',
-      attendanceMode: targetInduksi?.attendanceMode === 'facilitator' ? 'Oleh Fasilitator' : 'Presensi Mandiri',
-      taskFolderUrl: targetInduksi?.taskFolderUrl || 'https://drive.google.com/drive/folders/folder-tugas',
+      attendanceMode:
+        targetInduksi?.attendanceMode === 'facilitator' ? 'Oleh Fasilitator' : 'Presensi Mandiri',
+      taskFolderUrl:
+        targetInduksi?.taskFolderUrl || 'https://drive.google.com/drive/folders/folder-tugas',
       recordingFolderUrl:
         targetInduksi?.recordingFolderUrl || 'https://drive.google.com/drive/folders/folder-rekaman',
       totalPeserta: 2,
@@ -333,16 +376,9 @@ export function BATemplateManager() {
           accountNo: '2026010001',
           nim: '2601100001',
           fullName: 'Contoh Peserta 1',
-          attempts: [{ score: 90, feedback: 'Sangat baik' }],
-        },
-        {
-          accountNo: '2026010002',
-          nim: '2601100002',
-          fullName: 'Contoh Peserta 2',
-          attempts: [
-            { score: 72, feedback: 'Perlu revisi' },
-            { score: 88, feedback: 'Sudah diperbaiki' },
-          ],
+          bidangStudi: 'Pendidikan Matematika',
+          statusLabel: 'Sudah Dinilai',
+          nilaiAkhir: 90,
         },
       ],
     },
@@ -351,14 +387,14 @@ export function BATemplateManager() {
 
   return (
     <div className="space-y-5">
-      {/* Header matching AssignmentBuilder */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {/* Top Builder Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">
-            Template Berita Acara + Mirror Preview
+            Builder: {draft.title || 'Template Berita Acara'}
           </h2>
           <p className="text-sm text-slate-500">
-            Sama seperti Form Builder Tugas: buat &amp; plot Berita Acara per kegiatan Induksi, atau salin dari Master / template yang ada.
+            Tahap 1: unggah file/link template &amp; deteksi {'{{}}'} → Tahap 2: petakan sumber sistem/manual → Tahap 3: atur pelapor, TTD &amp; preview.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -383,21 +419,25 @@ export function BATemplateManager() {
               const src = templateItems.find((t) => t.scopeKey === e.target.value);
               if (src) handleCreateForInduksi(src);
             }}
-            className="h-10 rounded-xl border border-brand-200 bg-brand-50 px-3 text-xs font-bold text-brand-800"
+            className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"
           >
-            <option value="">Ikuti / Salin Template BA...</option>
+            <option value="">Salin Template...</option>
             {templateItems.map((t) => (
               <option key={t.scopeKey} value={t.scopeKey}>
-                Salin dari {t.displayCode} — {t.displayTitle}
+                Salin dari {t.displayCode}
               </option>
             ))}
           </select>
           <Button
+            variant="secondary"
             icon={Plus}
             disabled={data.induksiList.length === 0}
             onClick={() => handleCreateForInduksi(null)}
           >
-            Template BA Baru
+            Template Sesi Baru
+          </Button>
+          <Button icon={Save} onClick={handleSave}>
+            Simpan Semua Konfigurasi
           </Button>
         </div>
       </div>
@@ -426,137 +466,47 @@ export function BATemplateManager() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT: Editor (7 cols) */}
-        <div className="xl:col-span-7 space-y-4">
-          {/* Metadata & Plotting ke Sesi Induksi (persis AssignmentBuilder!) */}
-          <Card className="space-y-3" padding="p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                Plotting &amp; Identitas Template Berita Acara
-              </p>
-              <Button size="sm" icon={Save} onClick={handleSave}>
-                Simpan Template
-              </Button>
-            </div>
+      {/* 3-Step Tab Navigation (Template FIRST!) */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 1, label: `1. Template & Deteksi {{}} (${detected.length} Tag)` },
+          {
+            id: 2,
+            label: `2. Pemetaan {{}} & Form Manual (${(draft.extraFields || []).length} Isian)`,
+          },
+          { id: 3, label: '3. Pengaturan Pelapor, TTD & Mirror Preview' },
+        ].map((step) => {
+          const isActive = activeStep === step.id;
+          return (
+            <button
+              key={step.id}
+              type="button"
+              onClick={() => setActiveStep(step.id)}
+              className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                isActive
+                  ? 'bg-brand-600 text-white shadow-card'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              {step.label}
+            </button>
+          );
+        })}
+      </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">
-                  Plot ke Kegiatan Induksi
-                </label>
-                <select
-                  value={draft.induksiId || 'master'}
-                  onChange={(e) => setDraft({ ...draft, induksiId: e.target.value })}
-                  className={inputCls}
-                >
-                  <option value="master">Master Template (Default Global)</option>
-                  {data.induksiList.map((ind) => (
-                    <option key={ind.id} value={ind.id}>
-                      {ind.code} — {ind.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">
-                  Penanggung Jawab Pembuat BA
-                </label>
-                <select
-                  value={draft.baReporterScheme || 'inherit'}
-                  onChange={(e) => setDraft({ ...draft, baReporterScheme: e.target.value })}
-                  className={inputCls}
-                >
-                  {draft.induksiId && draft.induksiId !== 'master' ? (
-                    <option value="inherit">Ikuti Pengaturan Global</option>
-                  ) : null}
-                  <option value="facilitator">Oleh Fasilitator</option>
-                  <option value="ketua_kelas">Oleh Ketua Kelas</option>
-                  <option value="both">Keduanya (Fasilitator &amp; Ketua)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Judul Dokumen</label>
-                <input
-                  type="text"
-                  value={draft.title}
-                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Prefix Surat</label>
-                <input
-                  type="text"
-                  value={draft.docPrefix}
-                  onChange={(e) => setDraft({ ...draft, docPrefix: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Nama Institusi</label>
-                <input
-                  type="text"
-                  value={draft.headerInstansi}
-                  onChange={(e) => setDraft({ ...draft, headerInstansi: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">Fakultas / Program</label>
-                <input
-                  type="text"
-                  value={draft.headerFakultas}
-                  onChange={(e) => setDraft({ ...draft, headerFakultas: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
-            </div>
-          </Card>
-
-          {/* Upload / Link Source + {{}} Detector */}
-          <Card className="space-y-4">
-            <CardHeader
-              title="Sumber Template Dokumen & Deteksi {{ }}"
-              description="Upload file atau tempel link Google Docs dengan penanda {{variabel}}."
-              action={
-                <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setDraft({ ...draft, sourceMode: 'upload' })}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold ${
-                      draft.sourceMode === 'upload' ? 'bg-white text-brand-700 shadow-card' : 'text-slate-500'
-                    }`}
-                  >
-                    <UploadCloud className="w-3.5 h-3.5" />
-                    Upload
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraft({ ...draft, sourceMode: 'link' })}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold ${
-                      draft.sourceMode === 'link' ? 'bg-white text-brand-700 shadow-card' : 'text-slate-500'
-                    }`}
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                    Link Docs
-                  </button>
-                </div>
-              }
-            />
-
-            {draft.sourceMode === 'upload' ? (
-              <label className="flex flex-col items-center justify-center gap-1.5 p-5 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 hover:border-brand-400 cursor-pointer text-center">
-                <UploadCloud className="w-5 h-5 text-brand-600" />
-                <p className="text-xs font-bold text-slate-800">
-                  {draft.sourceFileName || 'Klik untuk upload file template (.txt/.md/.html/.docx)'}
-                </p>
+      {/* STEP 1: TEMPLATE & DETEKSI {{}} (DI AWAL) */}
+      {activeStep === 1 ? (
+        <Card className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Upload Template (.docx / .txt / .html) — Deteksi Placeholder Otomatis
+              </label>
+              <label className="flex items-center gap-2.5 h-11 px-4 rounded-xl border border-dashed border-brand-300 bg-brand-50/40 hover:bg-brand-50 cursor-pointer text-xs font-bold text-brand-800">
+                <UploadCloud className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {draft.sourceFileName || 'Pilih file template (.docx / .txt / .html)...'}
+                </span>
                 <input
                   type="file"
                   accept=".txt,.md,.html,.htm,.docx,.doc,.pdf"
@@ -564,223 +514,326 @@ export function BATemplateManager() {
                   className="hidden"
                 />
               </label>
-            ) : (
-              <div className="space-y-1.5">
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Atau Tempel Link Google Docs / Drive Template
+              </label>
+              <div className="relative">
+                <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="url"
                   value={draft.sourceUrl || ''}
                   onChange={(e) =>
                     setDraft({
                       ...draft,
+                      sourceMode: 'link',
                       sourceUrl: e.target.value,
                       sourceDocId: extractGoogleDocId(e.target.value),
                     })
                   }
                   placeholder="https://docs.google.com/document/d/.../edit"
-                  className={`${inputCls} font-mono text-xs`}
+                  className={`${inputCls} pl-9 font-mono text-xs h-11`}
                 />
-                {draft.sourceDocId ? (
-                  <p className="text-[11px] font-semibold text-brand-700 flex items-center gap-1">
-                    <FileText className="w-3.5 h-3.5" />
-                    Doc ID: <span className="font-mono">{draft.sourceDocId}</span>
-                  </p>
-                ) : null}
               </div>
-            )}
-
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <ScanText className="w-4 h-4 text-brand-600" />
-                  Isi Teks Template ({detected.length} tag)
-                </label>
-                <Button size="sm" variant="soft" icon={Sparkles} onClick={syncCustomTagsToForm}>
-                  Sinkron Tag Kustom → Form ({customDetected.length})
-                </Button>
-              </div>
-              <textarea
-                rows={5}
-                value={draft.rawContent || ''}
-                onChange={(e) => setDraft({ ...draft, rawContent: e.target.value })}
-                className={`${inputCls} font-mono text-xs leading-relaxed`}
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {autoDetected.map((t) => (
-                  <Badge key={t.key} tone="brand" className="font-mono text-[10px]">
-                    {t.tag}
-                  </Badge>
-                ))}
-                {customDetected.map((t) => (
-                  <Badge key={t.key} tone="warning" className="font-mono text-[10px]">
-                    {t.tag}
-                  </Badge>
-                ))}
-              </div>
-              <details className="pt-1">
-                <summary className="text-[11px] font-bold text-brand-700 cursor-pointer">
-                  Klik untuk sisipkan variabel auto-fill ({Object.keys(AUTOFILL_VARIABLE_META).length})
-                </summary>
-                <div className="flex flex-wrap gap-1.5 pt-2">
-                  {Object.keys(AUTOFILL_VARIABLE_META).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          rawContent: `${prev.rawContent || ''}\n{{${key}}}`,
-                        }))
-                      }
-                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-brand-100 text-[10px] font-mono font-bold text-slate-700"
-                    >
-                      + {`{{${key}}}`}
-                    </button>
-                  ))}
-                </div>
-              </details>
-            </div>
-          </Card>
-
-          {/* Pengaturan Kolom TTD Behind Text */}
-          <Card className="space-y-4 border-brand-200/80">
-            <CardHeader
-              title="Kolom Tanda Tangan Fasilitator (Behind Text)"
-              description="Sesuaikan ukuran kotak/tabel dan gambar tanda tangan."
-              action={
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-brand-50 px-3 py-1.5 rounded-xl border border-brand-200">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(sig.behindText)}
-                    onChange={(e) => updateSig({ behindText: e.target.checked })}
-                    className="accent-brand-600 w-4 h-4 rounded"
-                  />
-                  Behind Text
-                </label>
-              }
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1">
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span>Lebar TTD</span>
-                  <span className="tabular-nums text-brand-700">{sig.widthPx} px</span>
-                </div>
-                <input
-                  type="range"
-                  min={80}
-                  max={280}
-                  value={sig.widthPx}
-                  onChange={(e) => updateSig({ widthPx: Number(e.target.value) })}
-                  className="w-full accent-brand-600"
-                />
-              </label>
-              <label className="space-y-1">
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span>Tinggi TTD</span>
-                  <span className="tabular-nums text-brand-700">{sig.heightPx} px</span>
-                </div>
-                <input
-                  type="range"
-                  min={36}
-                  max={140}
-                  value={sig.heightPx}
-                  onChange={(e) => updateSig({ heightPx: Number(e.target.value) })}
-                  className="w-full accent-brand-600"
-                />
-              </label>
-              <label className="space-y-1">
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span>Lebar Kotak</span>
-                  <span className="tabular-nums text-brand-700">{sig.boxWidthPx} px</span>
-                </div>
-                <input
-                  type="range"
-                  min={200}
-                  max={380}
-                  value={sig.boxWidthPx}
-                  onChange={(e) => updateSig({ boxWidthPx: Number(e.target.value) })}
-                  className="w-full accent-brand-600"
-                />
-              </label>
-              <label className="space-y-1">
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span>Tinggi Kotak</span>
-                  <span className="tabular-nums text-brand-700">{sig.boxHeightPx} px</span>
-                </div>
-                <input
-                  type="range"
-                  min={96}
-                  max={180}
-                  value={sig.boxHeightPx}
-                  onChange={(e) => updateSig({ boxHeightPx: Number(e.target.value) })}
-                  className="w-full accent-brand-600"
-                />
-              </label>
-            </div>
-            <div className="flex items-center justify-between pt-1">
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">
-                <PenTool className="w-3.5 h-3.5 text-brand-600" />
-                Uji Contoh TTD (PNG)
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const r = new FileReader();
-                    r.onload = () => setMirrorSigPreview(String(r.result || ''));
-                    r.readAsDataURL(f);
-                    e.target.value = '';
-                  }}
-                  className="hidden"
-                />
-              </label>
-              {mirrorSigPreview ? (
-                <button
-                  type="button"
-                  onClick={() => setMirrorSigPreview('')}
-                  className="text-xs font-semibold text-rose-600 hover:underline"
-                >
-                  Hapus Contoh TTD
-                </button>
+              {draft.sourceDocId ? (
+                <p className="text-[11px] font-semibold text-brand-700 flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5" />
+                  Doc ID terdeteksi: <span className="font-mono">{draft.sourceDocId}</span>
+                </p>
               ) : null}
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-500 uppercase">
+                Plot ke Kegiatan Induksi
+              </label>
+              <select
+                value={draft.induksiId || 'master'}
+                onChange={(e) => setDraft({ ...draft, induksiId: e.target.value })}
+                className={inputCls}
+              >
+                <option value="master">Master Template (Global)</option>
+                {data.induksiList.map((ind) => (
+                  <option key={ind.id} value={ind.id}>
+                    {ind.code} — {ind.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="md:col-span-2 space-y-1">
+              <label className="text-[11px] font-bold text-slate-500 uppercase">
+                Judul Dokumen Berita Acara
+              </label>
+              <input
+                type="text"
+                value={draft.title}
+                onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-500 uppercase">Prefix Surat</label>
+              <input
+                type="text"
+                value={draft.docPrefix}
+                onChange={(e) => setDraft({ ...draft, docPrefix: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <ScanText className="w-4 h-4 text-brand-600" />
+                Paragraf Isi Template (Gunakan {'{{Nama Placeholder}}'} — terdeteksi{' '}
+                {detected.length} tag)
+              </label>
+              <Button size="sm" variant="soft" onClick={() => setActiveStep(2)}>
+                Lanjut ke Pemetaan {'{{}}'} →
+              </Button>
+            </div>
+            <textarea
+              rows={7}
+              value={draft.rawContent || ''}
+              onChange={(e) => setDraft({ ...draft, rawContent: e.target.value })}
+              className={`${inputCls} font-mono text-xs leading-relaxed`}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {detected.map((t) => {
+                const map = getTagMapping(t);
+                return (
+                  <Badge
+                    key={t.key}
+                    tone={map.source === 'system' ? 'brand' : 'warning'}
+                    className="font-mono text-[10px]"
+                  >
+                    {t.tag} ({map.source === 'system' ? 'Sistem' : 'Manual'})
+                  </Badge>
+                );
+              })}
+            </div>
+            <details className="pt-1">
+              <summary className="text-[11px] font-bold text-brand-700 cursor-pointer">
+                Klik untuk sisipkan placeholder standar ({Object.keys(AUTOFILL_VARIABLE_META).length})
+              </summary>
+              <div className="flex flex-wrap gap-1.5 pt-2">
+                {Object.keys(AUTOFILL_VARIABLE_META).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        rawContent: `${prev.rawContent || ''}\n{{${key}}}`,
+                      }))
+                    }
+                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-brand-100 text-[10px] font-mono font-bold text-slate-700"
+                  >
+                    + {`{{${key}}}`}
+                  </button>
+                ))}
+              </div>
+            </details>
+          </div>
+        </Card>
+      ) : null}
+
+      {/* STEP 2: PEMETAAN PLACEHOLDER {{}} (SISTEM VS MANUAL) & FORM BUILDER */}
+      {activeStep === 2 ? (
+        <div className="space-y-5">
+          <Card className="space-y-4">
+            <CardHeader
+              title={`Pemetaan Placeholder {{}} (${detected.length} Terdeteksi)`}
+              description="Untuk setiap tanda {{}}, pilih apakah nilainya diambil otomatis dari Header Sistem atau diisi manual oleh Fasilitator/Ketua Kelas."
+              action={
+                <Button size="sm" variant="soft" onClick={() => setActiveStep(3)}>
+                  Lanjut ke Pengaturan &amp; Preview →
+                </Button>
+              }
+            />
+
+            {detected.length === 0 ? (
+              <p className="text-xs text-slate-500 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                Belum ada tanda <code>{'{{...}}'}</code> di teks template pada Tahap 1. Tambahkan
+                placeholder di Tahap 1 agar muncul di sini.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="px-3.5 py-2.5 text-left w-10">#</th>
+                      <th className="px-3.5 py-2.5 text-left">Tag Placeholder</th>
+                      <th className="px-3.5 py-2.5 text-left w-48">Sumber Data</th>
+                      <th className="px-3.5 py-2.5 text-left">
+                        Header Sistem Terhubung / Label Form Manual
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {detected.map((tagObj, idx) => {
+                      const map = getTagMapping(tagObj);
+                      const linkedField = (draft.extraFields || []).find(
+                        (f) => f.tagKey?.toLowerCase() === tagObj.key.toLowerCase()
+                      );
+                      return (
+                        <tr key={tagObj.key} className="hover:bg-slate-50/70">
+                          <td className="px-3.5 py-3 text-slate-400 font-bold tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3.5 py-3">
+                            <p className="font-bold text-slate-900">{keyToLabel(tagObj.key)}</p>
+                            <p className="font-mono text-[11px] text-brand-700">{tagObj.tag}</p>
+                          </td>
+                          <td className="px-3.5 py-3">
+                            <select
+                              value={map.source}
+                              onChange={(e) => {
+                                const nextSrc = e.target.value;
+                                const defaultSys =
+                                  SYSTEM_KEYS_LOWER.get(tagObj.key.toLowerCase()) ||
+                                  SYSTEM_HEADER_OPTIONS[0].key;
+                                setTagMapping(tagObj.key, {
+                                  source: nextSrc,
+                                  systemField: nextSrc === 'system' ? defaultSys : '',
+                                });
+                              }}
+                              className={inputCls}
+                            >
+                              <option value="system">Ambil dari Sistem</option>
+                              <option value="manual">Isi Manual (Form)</option>
+                            </select>
+                          </td>
+                          <td className="px-3.5 py-3">
+                            {map.source === 'system' ? (
+                              <div className="flex items-center gap-2">
+                                <Database className="w-4 h-4 text-brand-600 shrink-0" />
+                                <select
+                                  value={map.systemField || ''}
+                                  onChange={(e) =>
+                                    setTagMapping(tagObj.key, {
+                                      source: 'system',
+                                      systemField: e.target.value,
+                                    })
+                                  }
+                                  className={inputCls}
+                                >
+                                  {SYSTEM_HEADER_OPTIONS.map((opt) => (
+                                    <option key={opt.key} value={opt.key}>
+                                      {opt.key} — {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <Edit3 className="w-4 h-4 text-amber-600 shrink-0" />
+                                <span className="text-xs text-slate-600">
+                                  Terhubung ke form manual:{' '}
+                                  <strong className="text-slate-900">
+                                    {linkedField?.label || keyToLabel(tagObj.key)}
+                                  </strong>{' '}
+                                  ({linkedField?.type || 'paragraph'})
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
 
-          {/* Rich Dynamic Field Builder (identical to AssignmentBuilder!) */}
-          <div className="space-y-3">
-            {(draft.extraFields || []).map((field, idx) => (
-              <Card key={field.id} padding="p-4" className="space-y-3 border-l-4 border-l-brand-600">
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="flex-1 space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">
-                      Field BA #{idx + 1}
-                    </label>
+          {/* Detail Form Isian Manual (Fasilitator / Ketua Kelas) */}
+          <Card className="space-y-4">
+            <CardHeader
+              title={`Detail Isian Form Manual (${(draft.extraFields || []).length} Item)`}
+              description="Atur tipe input, urutan, dan status wajib untuk placeholder yang dipilih Isi Manual."
+              action={
+                <Button
+                  size="sm"
+                  icon={Plus}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      extraFields: [
+                        ...(prev.extraFields || []),
+                        createEmptyBAField('paragraph'),
+                      ],
+                    }))
+                  }
+                >
+                  Tambah Isian Manual
+                </Button>
+              }
+            />
+
+            <div className="space-y-3">
+              {(draft.extraFields || []).map((field, idx) => (
+                <div
+                  key={field.id}
+                  className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-brand-700">#{idx + 1}</span>
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
+                        {`{{${field.tagKey || field.id}}}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => moveField(idx, -1)}
+                        disabled={idx === 0}
+                        className="p-1 rounded-lg text-slate-500 hover:bg-white disabled:opacity-30"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveField(idx, 1)}
+                        disabled={idx === (draft.extraFields || []).length - 1}
+                        className="p-1 rounded-lg text-slate-500 hover:bg-white disabled:opacity-30"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateField(idx)}
+                        className="p-1 rounded-lg text-slate-500 hover:bg-white"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeField(idx)}
+                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <input
                       type="text"
                       value={field.label}
                       onChange={(e) => updateField(idx, { label: e.target.value })}
-                      className={`${inputCls} font-semibold`}
+                      placeholder="Label Pertanyaan"
+                      className="sm:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold"
                     />
-                  </div>
-                  <div className="sm:w-36 space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">
-                      Tag {'{{key}}'}
-                    </label>
-                    <input
-                      type="text"
-                      value={field.tagKey || ''}
-                      onChange={(e) => updateField(idx, { tagKey: e.target.value })}
-                      className={`${inputCls} font-mono text-xs`}
-                    />
-                  </div>
-                  <div className="sm:w-44 space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">
-                      Tipe Input
-                    </label>
                     <select
                       value={field.type}
                       onChange={(e) => handleFieldTypeChange(idx, e.target.value)}
-                      className={inputCls}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold"
                     >
                       {FIELD_TYPES.filter((t) => t.value !== 'file_upload').map((t) => (
                         <option key={t.value} value={t.value}>
@@ -788,139 +841,211 @@ export function BATemplateManager() {
                         </option>
                       ))}
                     </select>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(field.required)}
+                        onChange={(e) => updateField(idx, { required: e.target.checked })}
+                        className="accent-brand-600 rounded"
+                      />
+                      Wajib diisi
+                    </label>
                   </div>
                 </div>
-
-                {['radio', 'checkbox', 'select'].includes(field.type) ? (
-                  <div className="space-y-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase">Opsi Pilihan</p>
-                    {(field.options || []).map((opt, oIdx) => (
-                      <div key={oIdx} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={opt}
-                          onChange={(e) => {
-                            const nextOpts = [...(field.options || [])];
-                            nextOpts[oIdx] = e.target.value;
-                            updateField(idx, { options: nextOpts });
-                          }}
-                          className={`${inputCls} py-1.5 text-xs`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateField(idx, {
-                              options: (field.options || []).filter((_, i) => i !== oIdx),
-                            })
-                          }
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      icon={Plus}
-                      onClick={() =>
-                        updateField(idx, {
-                          options: [...(field.options || []), `Opsi ${(field.options?.length || 0) + 1}`],
-                        })
-                      }
-                    >
-                      Tambah Opsi
-                    </Button>
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(field.required)}
-                      onChange={(e) => updateField(idx, { required: e.target.checked })}
-                      className="accent-brand-600 w-4 h-4 rounded"
-                    />
-                    Wajib diisi
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => moveField(idx, -1)}
-                      disabled={idx === 0}
-                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                    >
-                      <ArrowUp className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveField(idx, 1)}
-                      disabled={idx === (draft.extraFields || []).length - 1}
-                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                    >
-                      <ArrowDown className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => duplicateField(idx)}
-                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeField(idx)}
-                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </Card>
-            ))}
-
-            <Button
-              variant="secondary"
-              className="w-full border-dashed border-2"
-              icon={Plus}
-              onClick={() =>
-                setDraft((prev) => ({
-                  ...prev,
-                  extraFields: [...(prev.extraFields || []), createEmptyBAField('paragraph')],
-                }))
-              }
-            >
-              Tambah Field Berita Acara Baru
-            </Button>
-          </div>
-        </div>
-
-        {/* RIGHT: STICKY MIRROR PREVIEW (5 cols) */}
-        <div className="xl:col-span-5 xl:sticky xl:top-20 space-y-4 max-h-[calc(100vh-6rem)] overflow-y-auto pr-1">
-          <div className="flex items-center justify-between">
-            <Badge tone="brand" icon={Eye}>
-              Mirror Preview Real-Time
-            </Badge>
-            <span className="text-[11px] text-slate-500 font-medium">
-              {targetInduksi ? `Khusus ${targetInduksi.code}` : 'Master Template'}
-            </span>
-          </div>
-
-          <BeritaAcaraDocument template={draft} beritaAcara={mirrorBAData} />
-
-          <Card className="space-y-3 bg-slate-50/70" padding="p-4">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-              Mirror Form Input Pengisi
-            </p>
-            <DynamicFormRenderer
-              fields={draft.extraFields || []}
-              values={mirrorValues}
-              onChange={setMirrorValues}
-            />
+              ))}
+            </div>
           </Card>
         </div>
-      </div>
+      ) : null}
+
+      {/* STEP 3: PENGATURAN PELAPOR, TTD & MIRROR PREVIEW */}
+      {activeStep === 3 ? (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <div className="xl:col-span-6 space-y-4">
+            <Card className="space-y-4">
+              <CardHeader
+                title="Pengaturan Pelapor & Kop Surat"
+                description="Tentukan pihak pembuat Berita Acara serta identitas kop surat."
+              />
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Penanggung Jawab Pembuat BA
+                  </label>
+                  <select
+                    value={draft.baReporterScheme || 'inherit'}
+                    onChange={(e) => setDraft({ ...draft, baReporterScheme: e.target.value })}
+                    className={inputCls}
+                  >
+                    {draft.induksiId && draft.induksiId !== 'master' ? (
+                      <option value="inherit">Ikuti Pengaturan Global</option>
+                    ) : null}
+                    <option value="facilitator">Oleh Fasilitator</option>
+                    <option value="ketua_kelas">Oleh Ketua Kelas</option>
+                    <option value="both">Keduanya (Fasilitator &amp; Ketua)</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase">
+                      Nama Institusi
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.headerInstansi}
+                      onChange={(e) => setDraft({ ...draft, headerInstansi: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase">
+                      Fakultas / Program
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.headerFakultas}
+                      onChange={(e) => setDraft({ ...draft, headerFakultas: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card className="space-y-4 border-brand-200/80">
+              <CardHeader
+                title="Kolom Tanda Tangan Fasilitator (Behind Text)"
+                description="Sesuaikan ukuran kotak/tabel dan gambar tanda tangan."
+                action={
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-brand-50 px-3 py-1.5 rounded-xl border border-brand-200">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(sig.behindText)}
+                      onChange={(e) => updateSig({ behindText: e.target.checked })}
+                      className="accent-brand-600 w-4 h-4 rounded"
+                    />
+                    Behind Text
+                  </label>
+                }
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <div className="flex justify-between font-bold text-slate-700">
+                    <span>Lebar TTD</span>
+                    <span className="tabular-nums text-brand-700">{sig.widthPx} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={80}
+                    max={280}
+                    value={sig.widthPx}
+                    onChange={(e) => updateSig({ widthPx: Number(e.target.value) })}
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <div className="flex justify-between font-bold text-slate-700">
+                    <span>Tinggi TTD</span>
+                    <span className="tabular-nums text-brand-700">{sig.heightPx} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={36}
+                    max={140}
+                    value={sig.heightPx}
+                    onChange={(e) => updateSig({ heightPx: Number(e.target.value) })}
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <div className="flex justify-between font-bold text-slate-700">
+                    <span>Lebar Kotak</span>
+                    <span className="tabular-nums text-brand-700">{sig.boxWidthPx} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={200}
+                    max={380}
+                    value={sig.boxWidthPx}
+                    onChange={(e) => updateSig({ boxWidthPx: Number(e.target.value) })}
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <div className="flex justify-between font-bold text-slate-700">
+                    <span>Tinggi Kotak</span>
+                    <span className="tabular-nums text-brand-700">{sig.boxHeightPx} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={96}
+                    max={180}
+                    value={sig.boxHeightPx}
+                    onChange={(e) => updateSig({ boxHeightPx: Number(e.target.value) })}
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">
+                  <PenTool className="w-3.5 h-3.5" />
+                  Uji Gambar TTD
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const reader = new FileReader();
+                      reader.onload = () => setMirrorSigPreview(String(reader.result || ''));
+                      reader.readAsDataURL(f);
+                    }}
+                  />
+                </label>
+                {mirrorSigPreview ? (
+                  <button
+                    type="button"
+                    onClick={() => setMirrorSigPreview('')}
+                    className="text-xs font-semibold text-rose-600 hover:underline"
+                  >
+                    Hapus Contoh TTD
+                  </button>
+                ) : null}
+              </div>
+            </Card>
+
+            <Card className="space-y-3">
+              <CardHeader
+                title="Simulasi Pengisian Form Manual"
+                description="Isian di bawah ini langsung terlihat di Mirror Preview sebelah kanan."
+              />
+              <DynamicFormRenderer
+                fields={draft.extraFields || []}
+                values={mirrorValues}
+                onChange={setMirrorValues}
+              />
+            </Card>
+          </div>
+
+          <div className="xl:col-span-6 space-y-3 xl:sticky xl:top-4">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-brand-700">
+                <Eye className="w-4 h-4" />
+                Mirror Preview Berita Acara
+              </div>
+              <Badge tone="brand">Live</Badge>
+            </div>
+            <div className="max-h-[82vh] overflow-y-auto rounded-2xl">
+              <BeritaAcaraDocument
+                template={draft}
+                beritaAcara={mirrorBAData}
+                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
