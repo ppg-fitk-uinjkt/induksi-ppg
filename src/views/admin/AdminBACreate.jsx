@@ -64,6 +64,13 @@ export function AdminBACreate() {
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
+  const [sigConfig, setSigConfig] = useState({
+    widthPx: 160,
+    heightPx: 72,
+    align: 'center',
+    offsetX: 0,
+    offsetY: 0,
+  });
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfGenerating, setPdfGenerating] = useState(false);
 
@@ -77,8 +84,11 @@ export function AdminBACreate() {
         output_name: `Preview_BA_Manual_${selectedInduksi?.code || 'Induksi'}_${Date.now()}`,
         replacements: manualTagMap,
         signature_base64: signatureData || '',
-        sig_width_px: activeTemplate?.signatureConfig?.widthPx || 160,
-        sig_height_px: activeTemplate?.signatureConfig?.heightPx || 72,
+        sig_width_px: sigConfig.widthPx || 160,
+        sig_height_px: sigConfig.heightPx || 72,
+        sig_align: sigConfig.align || 'center',
+        sig_offset_x: sigConfig.offsetX || 0,
+        sig_offset_y: sigConfig.offsetY || 0,
       });
       if (res?.ok && res?.data?.preview_url) {
         setPdfPreviewUrl(res.data.preview_url);
@@ -533,6 +543,96 @@ export function AdminBACreate() {
                 onChange={setSignatureData}
                 label="Tanda Tangan Berita Acara (Behind Text)"
               />
+              <Card padding="p-4" className="space-y-3">
+                <p className="text-xs font-extrabold text-slate-800">
+                  Penyesuaian Ukuran &amp; Posisi TTD (Kanan/Kiri &amp; Atas/Bawah)
+                </p>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Lebar: <strong className="tabular-nums">{sigConfig.widthPx}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={60}
+                      max={280}
+                      value={sigConfig.widthPx}
+                      onChange={(e) =>
+                        setSigConfig((p) => ({ ...p, widthPx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Tinggi: <strong className="tabular-nums">{sigConfig.heightPx}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={36}
+                      max={160}
+                      value={sigConfig.heightPx}
+                      onChange={(e) =>
+                        setSigConfig((p) => ({ ...p, heightPx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Geser Kiri/Kanan: <strong className="tabular-nums">{sigConfig.offsetX}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={-80}
+                      max={120}
+                      value={sigConfig.offsetX}
+                      onChange={(e) =>
+                        setSigConfig((p) => ({ ...p, offsetX: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Geser Atas/Bawah: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={-40}
+                      max={60}
+                      value={sigConfig.offsetY}
+                      onChange={(e) =>
+                        setSigConfig((p) => ({ ...p, offsetY: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <div className="col-span-2 flex items-center justify-between gap-2 pt-1">
+                    <span className="font-semibold text-slate-600">Posisi di Kolom:</span>
+                    <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                      {[
+                        ['left', 'Kiri'],
+                        ['center', 'Tengah'],
+                        ['right', 'Kanan'],
+                      ].map(([al, lbl]) => (
+                        <button
+                          key={al}
+                          type="button"
+                          onClick={() => setSigConfig((p) => ({ ...p, align: al }))}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                            sigConfig.align === al
+                              ? 'bg-brand-600 text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </Card>
             </div>
             <div className="xl:col-span-6 xl:sticky xl:top-4 max-h-[80vh] overflow-y-auto rounded-2xl">
               {pdfPreviewUrl ? (

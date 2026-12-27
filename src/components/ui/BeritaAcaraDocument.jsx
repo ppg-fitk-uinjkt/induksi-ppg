@@ -345,7 +345,7 @@ export function BeritaAcaraDocument({
       (m) => m.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ')
     );
     const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(cleanRawHtml);
-    const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(cleanRawHtml);
+    const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|Tanda Tangan Dosen|Tanda Tangan Fasilitator|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(cleanRawHtml);
 
     const escapeCell = (s) =>
       String(s ?? '-')
@@ -385,7 +385,7 @@ export function BeritaAcaraDocument({
     let finalHtml = cleanRawHtml
       .replace(/\{\{\s*Data Presensi\s*\}\}/gi, presensiTableHtml)
       .replace(/\{\{\s*(?:Data Tugas|Rekapitulasi Nilai)\s*\}\}/gi, taskTableHtml)
-      .replace(/\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/gi, ttdHtml)
+      .replace(/\{\{\s*(?:TTD|Tanda Tangan|Tanda Tangan Dosen|Tanda Tangan Fasilitator|TTD Dosen|TTD Fasilitator)\s*\}\}/gi, ttdHtml)
       .replace(/\{\{\s*QR Code\s*\}\}/gi, qrHtml);
 
     finalHtml = renderTemplateString(finalHtml, fullValueMap);

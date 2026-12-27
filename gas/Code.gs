@@ -260,16 +260,24 @@ function pullParticipantsFromWos_(baseUrl, endpointPath) {
   return JSON.parse(text);
 }
 
-function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, heightPx) {
+function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, heightPx, imgOpts) {
   const found = body.findText(tagRegexStr);
   if (!found || !imageBlob) return false;
   const el = found.getElement();
   const parent = el.getParent();
   el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
   if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
-    const img = parent.asParagraph().insertInlineImage(0, imageBlob);
-    if (widthPx) img.setWidth(widthPx);
-    if (heightPx) img.setHeight(heightPx);
+    const para = parent.asParagraph();
+    const img = para.insertInlineImage(0, imageBlob);
+    if (widthPx) img.setWidth(Math.round(Number(widthPx) * 0.75));
+    if (heightPx) img.setHeight(Math.round(Number(heightPx) * 0.75));
+    const o = imgOpts || {};
+    if (o.align === 'left') para.setAlignment(DocumentApp.HorizontalAlignment.LEFT);
+    else if (o.align === 'right') para.setAlignment(DocumentApp.HorizontalAlignment.RIGHT);
+    else if (o.align === 'center') para.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    if (o.offsetX) para.setIndentStart(Math.max(0, Number(o.offsetX) * 0.75));
+    if (o.offsetY && Number(o.offsetY) > 0) para.setSpacingBefore(Number(o.offsetY) * 0.75);
+    if (o.offsetY && Number(o.offsetY) < 0) para.setSpacingAfter(Math.abs(Number(o.offsetY)) * 0.75);
   }
   return true;
 }
@@ -323,11 +331,16 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
       const sigBlob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', 'ttd.png');
       const w = Number(opts.sig_width_px) || 160;
       const h = Number(opts.sig_height_px) || 72;
-      if (!insertImageAtPlaceholder_(body, '\\{\\{\\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\\s*\\}\\}', sigBlob, w, h)) {
+      const sigImgOpts = {
+        align: opts.sig_align || 'center',
+        offsetX: Number(opts.sig_offset_x) || 0,
+        offsetY: Number(opts.sig_offset_y) || 0,
+      };
+      if (!insertImageAtPlaceholder_(body, '\\{\\{\\s*(?:TTD|Tanda Tangan|Tanda Tangan Dosen|Tanda Tangan Fasilitator|TTD Dosen|TTD Fasilitator)\\s*\\}\\}', sigBlob, w, h, sigImgOpts)) {
         const p = body.appendParagraph('');
         const img = p.appendInlineImage(sigBlob);
-        img.setWidth(w);
-        img.setHeight(h);
+        img.setWidth(Math.round(w * 0.75));
+        img.setHeight(Math.round(h * 0.75));
       }
     } catch (e) {}
   }
@@ -1166,6 +1179,9 @@ function doPost(e) {
             signature_base64: payload.signature_base64 || '',
             sig_width_px: payload.sig_width_px || 160,
             sig_height_px: payload.sig_height_px || 72,
+            sig_align: payload.sig_align || 'center',
+            sig_offset_x: payload.sig_offset_x || 0,
+            sig_offset_y: payload.sig_offset_y || 0,
             verification_url: payload.verification_url || '',
             peserta_rows: payload.peserta_rows || null,
             task_rows: payload.task_rows || null,

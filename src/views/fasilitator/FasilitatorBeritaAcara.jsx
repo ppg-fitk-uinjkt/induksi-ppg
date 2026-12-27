@@ -91,6 +91,9 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         signature_base64: signatureData || '',
         sig_width_px: sigConfig.widthPx || 160,
         sig_height_px: sigConfig.heightPx || 72,
+        sig_align: sigConfig.align || 'center',
+        sig_offset_x: sigConfig.offsetX || 0,
+        sig_offset_y: sigConfig.offsetY || 0,
         verification_url: `${baseVerify}${encodeURIComponent(liveMirrorBA.docNumber || '')}`,
         peserta_rows: liveMirrorBA.autoSnapshot?.pesertaRows || [],
         task_rows: liveMirrorBA.autoSnapshot?.taskRows || [],
@@ -629,11 +632,11 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                       </label>
                       <label className="space-y-1">
                         <span className="font-semibold text-slate-600">
-                          Posisi Y: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
+                          Geser Atas/Bawah: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
                         </span>
                         <input
                           type="range"
-                          min={-16}
+                          min={-40}
                           max={60}
                           value={sigConfig.offsetY}
                           onChange={(e) =>
@@ -642,6 +645,44 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                           className="w-full accent-brand-600"
                         />
                       </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-600">
+                          Geser Kiri/Kanan: <strong className="tabular-nums">{sigConfig.offsetX || 0}px</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={-80}
+                          max={120}
+                          value={sigConfig.offsetX || 0}
+                          onChange={(e) =>
+                            setSigConfig((prev) => ({ ...prev, offsetX: Number(e.target.value) }))
+                          }
+                          className="w-full accent-brand-600"
+                        />
+                      </label>
+                      <div className="col-span-2 flex items-center justify-between gap-2 pt-1">
+                        <span className="font-semibold text-slate-600">Posisi di Kolom:</span>
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                          {[
+                            ['left', 'Kiri'],
+                            ['center', 'Tengah'],
+                            ['right', 'Kanan'],
+                          ].map(([al, lbl]) => (
+                            <button
+                              key={al}
+                              type="button"
+                              onClick={() => setSigConfig((prev) => ({ ...prev, align: al }))}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                                (sigConfig.align || 'center') === al
+                                  ? 'bg-brand-600 text-white'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <label className="space-y-1">
                         <span className="font-semibold text-slate-600">
                           Opasitas: <strong className="tabular-nums">{sigConfig.opacity}%</strong>
