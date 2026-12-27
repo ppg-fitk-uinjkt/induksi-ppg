@@ -49,6 +49,18 @@ export function AppProvider({ children }) {
   const [syncingDb, setSyncingDb] = useState(false);
   const [toasts, setToasts] = useState([]);
 
+  const pushToast = useCallback((message, type = 'success') => {
+    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3600);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
   // Helper fire-and-forget ke Google Apps Script jika VITE_GAS_WEBAPP_URL dikonfigurasi
   const pushToGas = useCallback((action, payload) => {
     if (!getGasUrl()) return;
@@ -144,18 +156,6 @@ export function AppProvider({ children }) {
     () => data.users.find((u) => u.id === currentUserId) || null,
     [data.users, currentUserId]
   );
-
-  const pushToast = useCallback((message, type = 'success') => {
-    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3600);
-  }, []);
-
-  const dismissToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((item) => item.id !== id));
-  }, []);
 
   const login = useCallback(
     async (accountNo, password) => {
