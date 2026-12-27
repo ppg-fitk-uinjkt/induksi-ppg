@@ -382,3 +382,127 @@ export function exportAttendanceMatrixXlsx({ pesertaRows = [], induksiList = [] 
   XLSX.utils.book_append_sheet(wb, ws, 'Absensi_Per_Pertemuan');
   XLSX.writeFile(wb, 'Data_Absensi_Lengkap_Per_Pertemuan.xlsx');
 }
+
+// --- PESERTA EXCEL TEMPLATE, IMPORT & EXPORT (8 KOLOM) ---
+
+const PESERTA_HEADERS = [
+  'Nomor Akun',
+  'NIK',
+  'NIM',
+  'Nama Lengkap',
+  'Bidang Studi',
+  'Kelas',
+  'Nama Wali Kelas',
+  'Nomor Wali Kelas',
+];
+
+export function downloadPesertaTemplateXlsx() {
+  const sampleRows = [
+    {
+      'Nomor Akun': '2026010001',
+      NIK: '3274011205980001',
+      NIM: '2601100001',
+      'Nama Lengkap': 'Aulia Rahmawati',
+      'Bidang Studi': 'Pendidikan Bahasa Inggris',
+      Kelas: 'PPG-B1-A',
+      'Nama Wali Kelas': 'Dr. Hendra Kurniawan, M.Pd.',
+      'Nomor Wali Kelas': '081234567890',
+    },
+    {
+      'Nomor Akun': '2026010002',
+      NIK: '3274012308970002',
+      NIM: '2601100002',
+      'Nama Lengkap': 'Budi Santoso',
+      'Bidang Studi': 'Pendidikan Matematika',
+      Kelas: 'PPG-B1-A',
+      'Nama Wali Kelas': 'Dr. Hendra Kurniawan, M.Pd.',
+      'Nomor Wali Kelas': '081234567890',
+    },
+  ];
+
+  const ws = XLSX.utils.json_to_sheet(sampleRows, { header: PESERTA_HEADERS });
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 26 },
+    { wch: 14 },
+    { wch: 28 },
+    { wch: 18 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Template_Peserta');
+  XLSX.writeFile(wb, 'Template_Import_Peserta.xlsx');
+}
+
+export function exportPesertaToXlsx(pesertaList = []) {
+  const rows = pesertaList.map((p) => ({
+    'Nomor Akun': p.accountNo,
+    NIK: p.nik || '-',
+    NIM: p.nim || p.accountNo,
+    'Nama Lengkap': p.fullName,
+    'Bidang Studi': p.prodi || '-',
+    Kelas: p.kelas || '-',
+    'Nama Wali Kelas': p.namaWaliKelas || '-',
+    'Nomor Wali Kelas': p.nomorWaliKelas || '-',
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(rows, { header: PESERTA_HEADERS });
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 26 },
+    { wch: 14 },
+    { wch: 28 },
+    { wch: 18 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Data_Peserta');
+  XLSX.writeFile(wb, 'Data_Peserta_Induksi.xlsx');
+}
+
+export async function parsePesertaXlsx(file) {
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const firstSheet = wb.Sheets[wb.SheetNames[0]];
+  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+  return rawRows
+    .map((row) => {
+      const getVal = (...keys) => {
+        for (const k of keys) {
+          const foundKey = Object.keys(row).find(
+            (rk) => rk.trim().toLowerCase() === k.toLowerCase()
+          );
+          if (foundKey !== undefined && String(row[foundKey]).trim() !== '') {
+            return String(row[foundKey]).trim();
+          }
+        }
+        return '';
+      };
+
+      const accountNo = getVal('Nomor Akun', 'No Akun', 'accountNo', 'account_no');
+      const nik = getVal('NIK', 'nik', 'Password');
+      const nim = getVal('NIM', 'nim') || accountNo;
+      const fullName = getVal('Nama Lengkap', 'Nama', 'fullName', 'full_name');
+      const prodi = getVal('Bidang Studi', 'Program Studi', 'Prodi', 'prodi');
+      const kelas = getVal('Kelas', 'kelas');
+      const namaWaliKelas = getVal('Nama Wali Kelas', 'Wali Kelas', 'namaWaliKelas');
+      const nomorWaliKelas = getVal('Nomor Wali Kelas', 'No Wali Kelas', 'HP Wali Kelas', 'nomorWaliKelas');
+
+      return {
+        accountNo: accountNo.toUpperCase(),
+        nik,
+        nim,
+        fullName,
+        prodi,
+        kelas,
+        namaWaliKelas,
+        nomorWaliKelas,
+      };
+    })
+    .filter((r) => r.accountNo && r.fullName && r.nik);
+}

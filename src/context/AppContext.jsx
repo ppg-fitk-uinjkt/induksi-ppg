@@ -326,36 +326,7 @@ export function AppProvider({ children }) {
     [pushToast]
   );
 
-  // --- ADMIN: WEB OF SERVICES (WOS) INTEGRATION ---
-  const updateWosConfig = useCallback((patch, toastMsg) => {
-    const now = nowWibIso();
-    setData((prev) => ({
-      ...prev,
-      wosConfig: { ...prev.wosConfig, ...patch },
-    }));
-    if (toastMsg) pushToast(toastMsg, 'success');
-  }, [pushToast]);
-
-  const appendWosLog = useCallback((logEntry) => {
-    const now = nowWibIso();
-    setData((prev) => ({
-      ...prev,
-      wosConfig: {
-        ...prev.wosConfig,
-        totalRequests: (prev.wosConfig.totalRequests || 0) + 1,
-        logs: [
-          {
-            id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-            timestamp: new Date().toISOString(),
-            ...logEntry,
-          },
-          ...(prev.wosConfig.logs || []),
-        ].slice(0, 40),
-      },
-    }));
-  }, []);
-
-  const importWosParticipants = useCallback(
+  const importParticipantsBatch = useCallback(
     (rows = []) => {
       let addedCount = 0;
       let updatedCount = 0;
@@ -373,12 +344,12 @@ export function AppProvider({ children }) {
             nim: String(row.nim || accountNo).trim(),
             nik: String(row.nik || '').trim(),
             fullName: String(row.fullName || '').trim(),
-            email: row.email || '',
             prodi: row.prodi || '-',
             kelas: row.kelas || '',
-            statusLaporDiri: row.statusLaporDiri || 'Terverifikasi',
+            namaWaliKelas: row.namaWaliKelas || '',
+            nomorWaliKelas: row.nomorWaliKelas || '',
             role: 'peserta',
-            source: 'wos',
+            source: 'excel',
             isActive: true,
           };
           if (idx >= 0) {
@@ -388,21 +359,13 @@ export function AppProvider({ children }) {
             nextUsers.push({
               ...payload,
               id: `pes-${accountNo}-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
-              createdAt: new Date().toISOString(),
+              createdAt: nowWibIso(),
             });
             addedCount += 1;
           }
         });
 
-        return {
-          ...prev,
-          users: nextUsers,
-          wosConfig: {
-            ...prev.wosConfig,
-            lastSyncAt: new Date().toISOString(),
-            lastSyncCount: rows.length,
-          },
-        };
+        return { ...prev, users: nextUsers };
       });
 
       pushToast(
@@ -925,9 +888,7 @@ export function AppProvider({ children }) {
     toggleUserActive,
     deleteUserAccount,
     importFacilitatorsBatch,
-    updateWosConfig,
-    appendWosLog,
-    importWosParticipants,
+    importParticipantsBatch,
     updateSiteSettings,
     setKetuaKelas,
     saveInduksi,

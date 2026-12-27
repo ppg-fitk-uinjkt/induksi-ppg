@@ -38,11 +38,11 @@ export function AdminDashboard({ onNavigate }) {
       icon: UserCheck,
     },
     {
-      id: 'wos',
-      title: 'Tarik Mahasiswa (WOS)',
+      id: 'participants',
+      title: 'Import Data Peserta (.xlsx)',
       desc: `${pesertaList.length} peserta`,
       done: pesertaList.length > 0,
-      icon: KeyRound,
+      icon: Users,
     },
     {
       id: 'induksi',
@@ -122,10 +122,10 @@ export function AdminDashboard({ onNavigate }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate('wos')}
+                  onClick={() => onNavigate('participants')}
                   className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-white/15 border border-white/25 text-white font-bold text-xs sm:text-sm hover:bg-white/25 transition-colors"
                 >
-                  Web Of Services
+                  Data Peserta (.xlsx)
                 </button>
               </div>
             </div>
@@ -319,7 +319,7 @@ export function AdminDashboard({ onNavigate }) {
           />
           <RingStatCard
             valueLabel={`${pesertaList.length}`}
-            title="Peserta (WOS)"
+            title="Data Peserta"
             percent={Math.min(pesertaList.length * 12.5, 100)}
             delay={0.15}
           />

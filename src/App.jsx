@@ -21,7 +21,6 @@ import { getEffectiveBAConfig } from './utils/templateParser.js';
 // Admin Views
 import { AdminDashboard } from './views/admin/AdminDashboard.jsx';
 import { FacilitatorManager } from './views/admin/FacilitatorManager.jsx';
-import { WosSyncManager } from './views/admin/WosSyncManager.jsx';
 import { ParticipantManager } from './views/admin/ParticipantManager.jsx';
 import { ParticipantAccountsManager } from './views/admin/ParticipantAccountsManager.jsx';
 import { InduksiManager } from './views/admin/InduksiManager.jsx';
@@ -98,7 +97,6 @@ function AuthenticatedApp() {
     navItems = [
       { id: 'dashboard', label: 'Dashboard Admin', icon: Home },
       { id: 'facilitators', label: 'Akun Fasilitator', icon: UserCheck },
-      { id: 'wos', label: 'Web Of Services (WOS)', icon: KeyRound },
       {
         id: 'peserta-group',
         label: 'Peserta',
@@ -144,8 +142,7 @@ function AuthenticatedApp() {
     const titles = {
       dashboard: ['Dashboard Admin', 'Kendali penuh sesi, plotting, warna tema & favicon (WIB)'],
       facilitators: ['Akun Fasilitator', 'Buat manual atau import/export Excel (.xlsx)'],
-      wos: ['Web Of Services (WOS)', 'Hubungkan token SHA-256 & tarik data mahasiswa dari Web Induk ke Staging WOS'],
-      participants: ['Data Peserta Sistem Induksi', 'Impor peserta dari Staging WOS ke Sistem Induksi & kelola profil'],
+      participants: ['Data Peserta Sistem Induksi', 'Template, import/export Excel (.xlsx) & kelola data peserta'],
       'participant-accounts': ['Akun Peserta', 'Kelola kredensial Nomor Akun & NIK sebagai password login'],
       induksi: ['Manajemen Sesi Induksi', 'Aktif/non-aktifkan sesi dan atur mode presensi Mandiri vs Fasilitator'],
       plotting: ['Plotting Fasilitator & Peserta', 'Pemetaan bimbingan, Ketua Kelas & template Excel plotting'],
@@ -165,11 +162,8 @@ function AuthenticatedApp() {
       case 'facilitators':
         content = <FacilitatorManager />;
         break;
-      case 'wos':
-        content = <WosSyncManager onNavigate={setActiveTab} />;
-        break;
       case 'participants':
-        content = <ParticipantManager onNavigate={setActiveTab} />;
+        content = <ParticipantManager />;
         break;
       case 'participant-accounts':
         content = <ParticipantAccountsManager onNavigate={setActiveTab} />;
