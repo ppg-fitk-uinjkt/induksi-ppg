@@ -669,6 +669,9 @@ function pullAllDatabase_() {
       settingsMap[r.key] = safeParse(r.value_json, null);
     }
   });
+  const driveSiteSettings = readDriveJsonSetting_('siteSettings');
+  const driveBaTemplate = readDriveJsonSetting_('baTemplate');
+  const driveBaByInduksi = readDriveJsonSetting_('baTemplatesByInduksi');
 
   return {
     users: users,
@@ -681,9 +684,9 @@ function pullAllDatabase_() {
     studiKasusBank: studiKasusBank,
     studiKasusSchedules: studiKasusSchedules,
     beritaAcara: beritaAcara,
-    siteSettings: settingsMap.siteSettings || null,
-    baTemplate: settingsMap.baTemplate || null,
-    baTemplatesByInduksi: settingsMap.baTemplatesByInduksi || null,
+    siteSettings: driveSiteSettings || settingsMap.siteSettings || null,
+    baTemplate: driveBaTemplate || settingsMap.baTemplate || null,
+    baTemplatesByInduksi: driveBaByInduksi || settingsMap.baTemplatesByInduksi || null,
   };
 }
 
@@ -717,6 +720,33 @@ function readGoogleDocTemplate_(docId) {
     text: text,
     html: html,
   };
+}
+
+function saveDriveJsonSetting_(key, valueObj) {
+  const rootId = getConfig_().rootFolderId;
+  if (!rootId || !key) return;
+  const folder = DriveApp.getFolderById(rootId);
+  const fileName = '_web_induksi_' + key + '.json';
+  const jsonStr = JSON.stringify(valueObj || {});
+  const iter = folder.getFilesByName(fileName);
+  if (iter.hasNext()) {
+    iter.next().setContent(jsonStr);
+  } else {
+    folder.createFile(fileName, jsonStr, MimeType.PLAIN_TEXT);
+  }
+}
+
+function readDriveJsonSetting_(key) {
+  try {
+    const rootId = getConfig_().rootFolderId;
+    if (!rootId || !key) return null;
+    const folder = DriveApp.getFolderById(rootId);
+    const iter = folder.getFilesByName('_web_induksi_' + key + '.json');
+    if (!iter.hasNext()) return null;
+    return JSON.parse(iter.next().getBlob().getDataAsString() || 'null');
+  } catch (e) {
+    return null;
+  }
 }
 
 function doGet() {
@@ -837,23 +867,31 @@ function doPost(e) {
         return jsonResponse_(true, 'Database berhasil disinkronkan dari Google Sheets', snapshot);
       }
       case 'settings.save': {
-        upsertSheetRow_('Settings', 'key', {
-          key: String(payload.key || ''),
-          value_json: JSON.stringify(payload.value || {}),
-          updated_at: nowWibIso_(),
-        });
-        return jsonResponse_(true, 'Pengaturan disimpan ke Google Sheets');
+        const key = String(payload.key || '');
+        const val = payload.value || {};
+        saveDriveJsonSetting_(key, val);
+        const jsonStr = JSON.stringify(val);
+        if (jsonStr.length <= 45000) {
+          upsertSheetRow_('Settings', 'key', {
+            key: key,
+            value_json: jsonStr,
+            updated_at: nowWibIso_(),
+          });
+        }
+        return jsonResponse_(true, 'Pengaturan disimpan ke Drive & Google Sheets');
       }
       case 'settings.pullPublic': {
-        const rows = readSheetObjects_('Settings');
-        let siteSettings = null;
-        rows.forEach(function (r) {
-          if (r.key === 'siteSettings') {
-            try {
-              siteSettings = JSON.parse(r.value_json || 'null');
-            } catch (err) {}
-          }
-        });
+        let siteSettings = readDriveJsonSetting_('siteSettings');
+        if (!siteSettings) {
+          const rows = readSheetObjects_('Settings');
+          rows.forEach(function (r) {
+            if (r.key === 'siteSettings') {
+              try {
+                siteSettings = JSON.parse(r.value_json || 'null');
+              } catch (err) {}
+            }
+          });
+        }
         return jsonResponse_(true, 'Public settings', { siteSettings: siteSettings });
       }
       case 'users.upsertBatch': {
