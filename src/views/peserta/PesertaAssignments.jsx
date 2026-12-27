@@ -291,7 +291,7 @@ export function PesertaAssignments({ induksiId }) {
                   <h3 className="text-base font-bold text-slate-900">{asg.title}</h3>
                   <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
                     {skCtx?.paket
-                      ? `Paket dari Fasilitator: ${skCtx.paket.code} [${skCtx.paket.category}] — ${skCtx.paket.title}`
+                      ? `Paket dari Dosen: ${skCtx.paket.code} [${skCtx.paket.category}] — ${skCtx.paket.title}`
                       : asg.description}
                   </p>
                 </div>
@@ -311,18 +311,11 @@ export function PesertaAssignments({ induksiId }) {
                       ? `${Math.max(0, maxEdits - editsUsed)} dari ${maxEdits} tersisa`
                       : `${maxEdits}x setelah kirim`}
                   </p>
-                  <p className="flex items-center gap-1.5 text-brand-800 font-medium">
-                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {induksi?.code} / 03_Tugas_Mahasiswa / {currentUser?.accountNo} -{' '}
-                      {currentUser?.fullName}
-                    </span>
-                  </p>
                 </div>
 
                 {sub?.feedback ? (
                   <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-                    <p className="font-bold uppercase text-[11px]">Catatan Fasilitator:</p>
+                    <p className="font-bold uppercase text-[11px]">Catatan Dosen:</p>
                     <p className="mt-0.5 leading-relaxed">{sub.feedback}</p>
                   </div>
                 ) : null}

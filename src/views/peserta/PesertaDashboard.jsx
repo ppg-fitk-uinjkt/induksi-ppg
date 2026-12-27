@@ -135,7 +135,7 @@ export function PesertaDashboard({ onNavigate }) {
           delay={0.1}
         />
         <StatCard
-          label="Fasilitator"
+          label="Dosen Pendamping"
           value={myPlots.length > 0 ? 'Terplotting' : 'Menunggu'}
           helper={facilitator?.fullName || '-'}
           icon={Users}
@@ -183,30 +183,8 @@ export function PesertaDashboard({ onNavigate }) {
                       {ind.code} — {ind.title}
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Mode: {ind.attendanceMode === 'gps' ? 'Presensi Mandiri' : 'Oleh Fasilitator'}
+                      Presensi: Oleh Dosen Pendamping
                     </p>
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {ind.taskFolderUrl ? (
-                        <a
-                          href={ind.taskFolderUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[11px] font-bold text-brand-700 hover:underline"
-                        >
-                          Folder Tugas Drive ↗
-                        </a>
-                      ) : null}
-                      {ind.recordingFolderUrl ? (
-                        <a
-                          href={ind.recordingFolderUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[11px] font-bold text-sky-700 hover:underline"
-                        >
-                          Folder Rekaman Drive ↗
-                        </a>
-                      ) : null}
-                    </div>
                   </div>
                   {att ? (
                     <Badge tone={att.status === 'hadir' ? 'brand' : 'warning'}>
