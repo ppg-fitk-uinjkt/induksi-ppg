@@ -31,29 +31,29 @@ export function AdminDashboard({ onNavigate }) {
 
   const checklist = [
     {
-      id: 'facilitators',
-      title: 'Buat Akun Fasilitator',
-      desc: `${fasilitatorList.length} akun`,
-      done: fasilitatorList.length > 0,
-      icon: UserCheck,
-    },
-    {
       id: 'participants',
-      title: 'Import Data Peserta (.xlsx)',
+      title: 'Data Peserta (.xlsx)',
       desc: `${pesertaList.length} peserta`,
       done: pesertaList.length > 0,
       icon: Users,
     },
     {
+      id: 'facilitators',
+      title: 'Akun Fasilitator',
+      desc: `${fasilitatorList.length} akun`,
+      done: fasilitatorList.length > 0,
+      icon: UserCheck,
+    },
+    {
       id: 'induksi',
-      title: 'Buat & Aktifkan Sesi',
+      title: 'Sesi Induksi',
       desc: `${openSessions}/${totalSessions} aktif`,
       done: openSessions > 0,
       icon: CalendarDays,
     },
     {
       id: 'plotting',
-      title: 'Plotting Fasilitator',
+      title: 'Plotting Peserta (Per Sesi)',
       desc: `${data.plotting.length} relasi`,
       done: data.plotting.length > 0,
       icon: Users,
@@ -108,16 +108,33 @@ export function AdminDashboard({ onNavigate }) {
                 Atur &amp; Kendalikan Seluruh Sesi Induksi Terpusat
               </h2>
               <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
-                Admin menyiapkan akun Fasilitator, menarik peserta via Web Of Services, mengaktifkan
-                sesi &amp; plotting — Fasilitator dan Peserta tinggal menjalankan instruksi.
+                Urutan persiapan Admin baru: siapkan <strong>Peserta</strong>, buat akun{' '}
+                <strong>Fasilitator</strong>, buka <strong>Sesi Induksi</strong>, lalu lakukan{' '}
+                <strong>Plotting Peserta per sesi</strong>.
               </p>
               <div className="pt-1 flex flex-wrap gap-2.5">
                 <button
                   type="button"
-                  onClick={() => onNavigate(fasilitatorList.length === 0 ? 'facilitators' : 'induksi')}
+                  onClick={() =>
+                    onNavigate(
+                      pesertaList.length === 0
+                        ? 'participants'
+                        : fasilitatorList.length === 0
+                        ? 'facilitators'
+                        : totalSessions === 0
+                        ? 'induksi'
+                        : 'plotting'
+                    )
+                  }
                   className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-white text-brand-700 font-bold text-xs sm:text-sm shadow-soft hover:bg-brand-50 transition-colors"
                 >
-                  {fasilitatorList.length === 0 ? 'Mulai Buat Fasilitator' : 'Kelola Sesi Induksi'}
+                  {pesertaList.length === 0
+                    ? '1. Mulai Isi Peserta'
+                    : fasilitatorList.length === 0
+                    ? '2. Buat Fasilitator'
+                    : totalSessions === 0
+                    ? '3. Buat Sesi Induksi'
+                    : '4. Plotting per Sesi'}
                   <Play className="w-3.5 h-3.5 fill-current" />
                 </button>
                 <button

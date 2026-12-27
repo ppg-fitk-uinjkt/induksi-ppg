@@ -95,7 +95,6 @@ function AuthenticatedApp() {
   if (currentUser.role === 'admin') {
     navItems = [
       { id: 'dashboard', label: 'Dashboard Admin', icon: Home },
-      { id: 'facilitators', label: 'Akun Fasilitator', icon: UserCheck },
       {
         id: 'peserta-group',
         label: 'Peserta',
@@ -105,6 +104,7 @@ function AuthenticatedApp() {
           { id: 'participant-accounts', label: 'Akun Peserta' },
         ],
       },
+      { id: 'facilitators', label: 'Akun Fasilitator', icon: UserCheck },
       { id: 'induksi', label: 'Sesi & Aktif/Non-aktif', icon: CalendarDays },
       { id: 'plotting', label: 'Plotting Peserta', icon: Users },
       {
