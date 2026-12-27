@@ -341,8 +341,26 @@ export function BATemplateManager() {
 
   const handleSaveAll = () => {
     const isMaster = !draft.induksiId || draft.induksiId === 'master';
+    const materializedExtraFields = unifiedRows
+      .filter((row) => row.kind === 'manual')
+      .map((row, idx) => {
+        if (row.field) return row.field;
+        const slug = String(row.tagKey || idx)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+        return {
+          id: `ba-auto-${slug || idx}`,
+          tagKey: row.tagKey,
+          label: keyToLabel(row.tagKey),
+          type: 'short_text',
+          placeholder: `Masukkan ${keyToLabel(row.tagKey)}...`,
+          required: true,
+        };
+      });
     const payload = {
       ...draft,
+      extraFields: materializedExtraFields,
       followMaster: false,
       detectedTags: detected.map((d) => d.key),
     };

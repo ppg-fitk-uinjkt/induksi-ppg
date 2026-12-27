@@ -19,6 +19,7 @@ import {
   formatNomorSurat,
   getEffectiveBAConfig,
   getInduksiScheduleParts,
+  getManualFormFields,
   renderTemplateString,
 } from '../../utils/templateParser.js';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
@@ -59,6 +60,11 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const { template: effectiveTemplate, reporterScheme: baScheme } = useMemo(
     () => getEffectiveBAConfig(data, effectiveInduksiId),
     [data, effectiveInduksiId]
+  );
+
+  const orderedManualFields = useMemo(
+    () => getManualFormFields(effectiveTemplate),
+    [effectiveTemplate]
   );
 
   const canCreate =
@@ -298,7 +304,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     try {
       const sessionObj = data.induksiList.find((s) => s.id === effectiveInduksiId);
       const sched = getInduksiScheduleParts(effectiveSignedIso);
-      const nipField = (effectiveTemplate.extraFields || []).find(
+      const nipField = orderedManualFields.find(
         (f) => f.tagKey?.toLowerCase() === 'nip fasilitator' || f.tagKey?.toLowerCase() === 'nip dosen'
       );
       const nipVal = (nipField && manualValues[nipField.id]) || manualValues['ba-f-nip'] || '-';
@@ -326,7 +332,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         'Link Folder Tugas': currentSnapshot.taskFolderUrl,
         'Link Rekaman': currentSnapshot.recordingFolderUrl,
       };
-      (effectiveTemplate.extraFields || []).forEach((f) => {
+      orderedManualFields.forEach((f) => {
         if (f.tagKey && manualValues[f.id] !== undefined) {
           previewValueMap[f.tagKey] = manualValues[f.id];
         }
@@ -383,7 +389,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const handlePublish = () => {
     const submitTimeIso = effectiveSignedIso;
     const sched = getInduksiScheduleParts(submitTimeIso);
-    const nipField = (effectiveTemplate.extraFields || []).find(
+    const nipField = orderedManualFields.find(
       (f) => f.tagKey?.toLowerCase() === 'nip fasilitator' || f.tagKey?.toLowerCase() === 'nip dosen'
     );
     const nipVal = (nipField && manualValues[nipField.id]) || manualValues['ba-f-nip'] || '-';
@@ -406,8 +412,13 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       'Link Folder Tugas': currentSnapshot.taskFolderUrl || 'Belum ditautkan Admin',
       'Link Rekaman': currentSnapshot.recordingFolderUrl || 'Belum ditautkan Admin',
     };
-    (effectiveTemplate.extraFields || []).forEach((f) => {
+    orderedManualFields.forEach((f) => {
       if (f.tagKey) valueMap[f.tagKey] = manualValues[f.id] || '';
+    });
+    Object.entries(effectiveTemplate.placeholderMappings || {}).forEach(([tagKey, cfg]) => {
+      if (cfg?.source === 'system' && cfg?.systemField && valueMap[cfg.systemField] !== undefined) {
+        valueMap[tagKey] = valueMap[cfg.systemField];
+      }
     });
 
     const saved = generateBeritaAcara({
@@ -576,7 +587,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
               </div>
 
               <DynamicFormRenderer
-                fields={effectiveTemplate.extraFields}
+                fields={orderedManualFields}
                 values={manualValues}
                 files={manualFiles}
                 onChange={setManualValues}

@@ -260,6 +260,85 @@ export function renderTemplateString(templateText = '', valueMap = {}) {
   });
 }
 
+const EXCLUDED_MANUAL_TAGS = new Set([
+  'data presensi',
+  'data tugas',
+  'rekapitulasi nilai',
+  'qr code',
+  'ttd',
+  'tanda tangan',
+  'tanda tangan dosen',
+  'tanda tangan fasilitator',
+  'ttd dosen',
+  'ttd fasilitator',
+]);
+
+export function getManualFormFields(template = {}) {
+  const extraFields = Array.isArray(template.extraFields) ? template.extraFields : [];
+  const mappings = template.placeholderMappings || {};
+  const mappingLower = new Map(
+    Object.entries(mappings).map(([k, v]) => [k.trim().toLowerCase(), v])
+  );
+
+  const detectedFromRaw = template.rawContent
+    ? extractPlaceholders(template.rawContent).map((t) => t.key)
+    : [];
+  const orderedKeys =
+    detectedFromRaw.length > 0
+      ? detectedFromRaw
+      : Array.isArray(template.detectedTags)
+      ? template.detectedTags
+      : [];
+
+  const result = [];
+  const seenTags = new Set();
+
+  orderedKeys.forEach((rawKey) => {
+    const norm = String(rawKey || '').trim().toLowerCase();
+    if (!norm || seenTags.has(norm) || EXCLUDED_MANUAL_TAGS.has(norm)) return;
+    seenTags.add(norm);
+
+    const mapCfg = mappingLower.get(norm);
+    const isAuto = AUTOFILL_LOWER_MAP.has(norm);
+    const defaultSource =
+      norm === 'catatan khusus' || norm === 'rekomendasi tindak lanjut' || norm === 'nip fasilitator' || norm === 'nip dosen'
+        ? 'manual'
+        : isAuto
+        ? 'system'
+        : 'manual';
+    const source = mapCfg?.source || defaultSource;
+    if (source === 'system') return;
+
+    const existing = extraFields.find(
+      (f) => (f.tagKey || f.label || '').trim().toLowerCase() === norm
+    );
+    if (existing) {
+      result.push(existing);
+    } else {
+      const slug = norm.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      result.push({
+        id: `ba-auto-${slug || result.length}`,
+        tagKey: rawKey,
+        label: rawKey,
+        type: 'short_text',
+        placeholder: `Masukkan ${rawKey}...`,
+        required: true,
+      });
+    }
+  });
+
+  extraFields.forEach((f) => {
+    const norm = (f.tagKey || f.id || '').trim().toLowerCase();
+    if (!norm || seenTags.has(norm) || EXCLUDED_MANUAL_TAGS.has(norm)) return;
+    const mapCfg = mappingLower.get(norm);
+    if (mapCfg?.source === 'system') return;
+    seenTags.add(norm);
+    result.push(f);
+  });
+
+  return result;
+}
+
 export function getEffectiveBAConfig(data, induksiId) {
   const master = data?.baTemplate || {};
   const perSession = induksiId ? data?.baTemplatesByInduksi?.[induksiId] : null;
