@@ -484,6 +484,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
           return false;
         }
       } else {
+        const isNip = /nip/i.test(`${field.tagKey || ''} ${field.label || ''}`);
+        if (isNip) continue;
         const val = manualValues[field.id];
         const empty = Array.isArray(val)
           ? val.length === 0

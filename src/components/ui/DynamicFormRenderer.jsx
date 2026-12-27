@@ -222,23 +222,34 @@ export function DynamicFormRenderer({
               </div>
             ) : null}
 
-            {field.type === 'number' ? (
-              <div className="flex items-center gap-2.5 max-w-xs">
-                <input
-                  type="number"
-                  disabled={readOnly}
-                  min={field.min}
-                  max={field.max}
-                  placeholder={field.placeholder || '0'}
-                  value={value ?? ''}
-                  onChange={(e) => handleFieldChange(field.id, e.target.value)}
-                  className={`${inputBase} tabular-nums`}
-                />
-                {field.unit ? (
-                  <span className="text-xs font-semibold text-slate-500 shrink-0">{field.unit}</span>
-                ) : null}
-              </div>
-            ) : null}
+            {field.type === 'number' ? (() => {
+              const isNipField = /nip/i.test(`${field.tagKey || ''} ${field.label || ''}`);
+              return (
+                <div className="flex items-center gap-2.5 max-w-xs">
+                  <input
+                    type={isNipField ? 'text' : 'number'}
+                    disabled={readOnly}
+                    min={isNipField ? undefined : field.min}
+                    max={isNipField ? undefined : field.max}
+                    placeholder={isNipField ? (field.placeholder || 'Masukkan NIP atau "-"') : (field.placeholder || '0')}
+                    value={value ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (isNipField) {
+                        const cleaned = v.replace(/[^0-9-]/g, '');
+                        handleFieldChange(field.id, cleaned);
+                      } else {
+                        handleFieldChange(field.id, v);
+                      }
+                    }}
+                    className={`${inputBase} tabular-nums`}
+                  />
+                  {field.unit ? (
+                    <span className="text-xs font-semibold text-slate-500 shrink-0">{field.unit}</span>
+                  ) : null}
+                </div>
+              );
+            })() : null}
 
             {field.type === 'date' ? (
               <input
