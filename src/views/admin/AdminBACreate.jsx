@@ -64,13 +64,18 @@ export function AdminBACreate() {
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
-  const [sigConfig, setSigConfig] = useState({
+  const [sigConfig, setSigConfig] = useState(() => ({
     widthPx: 160,
     heightPx: 72,
+    boxWidthPx: 260,
+    boxHeightPx: 124,
+    behindText: true,
+    opacity: 92,
     align: 'center',
     offsetX: 0,
     offsetY: 0,
-  });
+    ...(baseTemplate.signatureConfig || {}),
+  }));
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfGenerating, setPdfGenerating] = useState(false);
 
@@ -99,17 +104,6 @@ export function AdminBACreate() {
       setPdfGenerating(false);
     }
   };
-
-  const [sigConfig] = useState(() => ({
-    widthPx: 160,
-    heightPx: 72,
-    boxWidthPx: 260,
-    boxHeightPx: 124,
-    behindText: true,
-    opacity: 92,
-    offsetY: 4,
-    ...(baseTemplate.signatureConfig || {}),
-  }));
 
   const handleFileUpload = (file) => {
     if (!file) return;
