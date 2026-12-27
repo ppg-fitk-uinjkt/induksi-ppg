@@ -438,24 +438,6 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     }
   }, [baStep]);
 
-  // Auto-refresh preview PDF TTD di Step 2 secara debounce (1 detik setelah selesai menggeser slider / menggambar TTD)
-  useEffect(() => {
-    if (baStep !== 2 || !effectiveTemplate?.sourceDocId || !getGasUrl()) return;
-    const timer = window.setTimeout(() => {
-      handleGeneratePdfPreview(true);
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [
-    baStep,
-    signatureData,
-    sigConfig.widthPx,
-    sigConfig.heightPx,
-    sigConfig.offsetX,
-    sigConfig.offsetY,
-    sigConfig.align,
-    sigConfig.behindText,
-  ]);
-
   const handlePublish = () => {
     const submitTimeIso = effectiveSignedIso;
     const sched = getInduksiScheduleParts(submitTimeIso);

@@ -367,16 +367,11 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt
   el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
   const tableData = [headers].concat(rows && rows.length > 0 ? rows : [headers.map(function () { return '-'; })]);
   const table = idx >= 0 ? body.insertTable(idx + 1, tableData) : body.appendTable(tableData);
-  const centerSet = {};
-  (centerCols || []).forEach(function (ci) { centerSet[ci] = true; });
   try {
-    if (origAlign) {
-      try {
-        const attrs = {};
-        attrs[DocumentApp.Attribute.HORIZONTAL_ALIGNMENT] = origAlign;
-        table.setAttributes(attrs);
-      } catch (err) {}
-    }
+    const tblAttrs = {};
+    tblAttrs[DocumentApp.Attribute.FONT_SIZE] = fontSizePt || 8.5;
+    if (origAlign) tblAttrs[DocumentApp.Attribute.HORIZONTAL_ALIGNMENT] = origAlign;
+    table.setAttributes(tblAttrs);
     table.setBorderWidth(0.5);
     table.setBorderColor('#94a3b8');
     if (Array.isArray(colWidthsPt)) {
@@ -384,33 +379,16 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt
         table.setColumnWidth(c, colWidthsPt[c]);
       }
     }
-    const numRows = table.getNumRows();
-    for (let r = 0; r < numRows; r++) {
-      const row = table.getRow(r);
-      const isHdr = r === 0;
-      for (let c = 0; c < row.getNumCells(); c++) {
-        const cell = row.getCell(c);
-        cell.setPaddingTop(2.5);
-        cell.setPaddingBottom(2.5);
-        cell.setPaddingLeft(3.5);
-        cell.setPaddingRight(3.5);
-        cell.setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
-        if (isHdr) cell.setBackgroundColor('#f1f5f9');
-        const txt = cell.editAsText();
-        txt.setFontSize(fontSizePt || 8.5);
-        if (isHdr) txt.setBold(true);
-        const childP = cell.getChild(0);
-        if (childP && childP.getType() === DocumentApp.ElementType.PARAGRAPH) {
-          childP.asParagraph().setSpacingBefore(0);
-          childP.asParagraph().setSpacingAfter(0);
-          childP.asParagraph().setLineSpacing(1.05);
-          if (isHdr || centerSet[c]) {
-            childP.asParagraph().setAlignment(
-              centerSet[c] ? DocumentApp.HorizontalAlignment.CENTER : DocumentApp.HorizontalAlignment.LEFT
-            );
-          }
-        }
-      }
+    // Style hanya baris header (5-7 sel) agar eksekusi super cepat (< 2 detik meski 100+ baris)
+    const headerRow = table.getRow(0);
+    for (let c = 0; c < headerRow.getNumCells(); c++) {
+      const cell = headerRow.getCell(c);
+      cell.setBackgroundColor('#f1f5f9');
+      cell.setPaddingTop(3);
+      cell.setPaddingBottom(3);
+      cell.setPaddingLeft(3.5);
+      cell.setPaddingRight(3.5);
+      cell.editAsText().setBold(true);
     }
   } catch (e) {}
   return true;
@@ -545,10 +523,8 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
       });
     });
 
-    // Aktifkan hyperlink pada seluruh URL yang terisi di dokumen
-    sections.forEach(function (sec) {
-      try { linkifyUrlsInSection_(sec); } catch (e) {}
-    });
+    // Aktifkan hyperlink pada URL di body dokumen
+    try { linkifyUrlsInSection_(body); } catch (e) {}
 
     // Sisipkan gambar Dokumentasi full lebar halaman (proporsi asli)
     if (Array.isArray(opts.documentation_images) && opts.documentation_images.length > 0) {
