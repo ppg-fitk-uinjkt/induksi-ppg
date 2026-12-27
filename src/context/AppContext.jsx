@@ -389,9 +389,10 @@ export function AppProvider({ children }) {
     } catch {
       // ignore
     }
-    pushToast('Seluruh data berhasil di-reset ke kondisi awal (tersisa akun Admin).', 'info');
+    pushToGas('db.resetAll', { keepAdminUser: adminKeep || null });
+    pushToast('Seluruh data di web & Google Sheets berhasil di-reset (tersisa akun Admin).', 'info');
     return true;
-  }, [lastBackupAt, currentUser, pushToast]);
+  }, [lastBackupAt, currentUser, pushToast, pushToGas]);
 
   // --- ADMIN: USER / FACILITATOR MANAGEMENT ---
   const saveUserAccount = useCallback(

@@ -749,6 +749,33 @@ function readDriveJsonSetting_(key) {
   }
 }
 
+function resetAllDatabase_(keepAdminUser) {
+  const ss = getSpreadsheet_();
+  const sheetsToClear = [
+    'Users',
+    'Induksi',
+    'Plotting',
+    'Attendance',
+    'Assignments',
+    'Submissions',
+    'StudiKasusBank',
+    'StudiKasusSchedule',
+    'BeritaAcara',
+  ];
+  let clearedCount = 0;
+  sheetsToClear.forEach(function (name) {
+    const sheet = ss.getSheetByName(name);
+    if (sheet && sheet.getLastRow() >= 2) {
+      sheet.deleteRows(2, sheet.getLastRow() - 1);
+      clearedCount++;
+    }
+  });
+  if (keepAdminUser && keepAdminUser.id) {
+    upsertUsersBatch_([keepAdminUser]);
+  }
+  return { clearedSheets: clearedCount };
+}
+
 function doGet() {
   return jsonResponse_(true, 'Web Induksi PPG API aktif (WIB)', { version: '2.0.0' });
 }
@@ -865,6 +892,10 @@ function doPost(e) {
       case 'db.pullAll': {
         const snapshot = pullAllDatabase_();
         return jsonResponse_(true, 'Database berhasil disinkronkan dari Google Sheets', snapshot);
+      }
+      case 'db.resetAll': {
+        const resetRes = resetAllDatabase_(payload.keepAdminUser || null);
+        return jsonResponse_(true, 'Seluruh data di Google Sheets berhasil di-reset', resetRes);
       }
       case 'settings.save': {
         const key = String(payload.key || '');
