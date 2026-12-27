@@ -1,0 +1,665 @@
+import React, { useMemo, useState } from 'react';
+import {
+  FileText,
+  Sparkles,
+  Printer,
+  Save,
+  Plus,
+  Eye,
+  ExternalLink,
+  Video,
+  Info,
+  ArrowLeft,
+  Mail,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext.jsx';
+import { formatDateID, formatDateTimeID } from '../../utils/geo.js';
+import {
+  formatNomorSurat,
+  getEffectiveBAConfig,
+  getInduksiScheduleParts,
+  renderTemplateString,
+} from '../../utils/templateParser.js';
+import { Card, CardHeader } from '../../components/ui/Card.jsx';
+import { Badge } from '../../components/ui/Badge.jsx';
+import { Button } from '../../components/ui/Button.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
+import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
+import { BeritaAcaraDocument } from '../../components/ui/BeritaAcaraDocument.jsx';
+import { SignaturePad } from '../../components/ui/SignaturePad.jsx';
+
+export function FasilitatorBeritaAcara() {
+  const { data, currentUser, generateBeritaAcara } = useApp();
+  const isKetuaMode = currentUser?.role === 'peserta';
+
+  const availableSessions = useMemo(() => {
+    const openSessions = data.induksiList.filter((i) => i.status === 'open');
+    if (isKetuaMode) {
+      return openSessions.filter((i) => {
+        const isKetua = data.ketuaKelasByInduksi?.[i.id] === currentUser?.id;
+        const { reporterScheme } = getEffectiveBAConfig(data, i.id);
+        return isKetua && (reporterScheme === 'ketua_kelas' || reporterScheme === 'both');
+      });
+    }
+    return openSessions;
+  }, [data, isKetuaMode, currentUser]);
+
+  const [selectedInduksiId, setSelectedInduksiId] = useState(availableSessions[0]?.id || '');
+  const effectiveInduksiId = availableSessions.some((s) => s.id === selectedInduksiId)
+    ? selectedInduksiId
+    : availableSessions[0]?.id || '';
+
+  const { template: effectiveTemplate, reporterScheme: baScheme } = useMemo(
+    () => getEffectiveBAConfig(data, effectiveInduksiId),
+    [data, effectiveInduksiId]
+  );
+
+  const canCreate =
+    (currentUser?.role === 'fasilitator' && (baScheme === 'facilitator' || baScheme === 'both')) ||
+    (currentUser?.role === 'peserta' && (baScheme === 'ketua_kelas' || baScheme === 'both'));
+
+  const [editing, setEditing] = useState(false);
+  const [previewBA, setPreviewBA] = useState(null);
+  const [manualValues, setManualValues] = useState({});
+  const [signatureData, setSignatureData] = useState('');
+  const [sigConfig, setSigConfig] = useState(() => ({
+    widthPx: 160,
+    heightPx: 72,
+    boxWidthPx: 260,
+    boxHeightPx: 124,
+    behindText: true,
+    opacity: 92,
+    offsetY: 4,
+    ...(effectiveTemplate.signatureConfig || {}),
+  }));
+
+  const userMap = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
+
+  const myBAs = useMemo(
+    () =>
+      data.beritaAcara.filter((b) =>
+        isKetuaMode
+          ? b.createdById === currentUser?.id
+          : b.facilitatorId === currentUser?.id ||
+            b.createdById === currentUser?.id ||
+            b.autoSnapshot?.facilitatorName === currentUser?.fullName
+      ),
+    [data.beritaAcara, currentUser, isKetuaMode]
+  );
+
+  const myEmails = useMemo(
+    () =>
+      (data.emailOutbox || []).filter(
+        (m) =>
+          m.recipientId === currentUser?.id || m.recipientName === currentUser?.fullName
+      ),
+    [data.emailOutbox, currentUser]
+  );
+
+  const currentSnapshot = useMemo(() => {
+    const induksi = data.induksiList.find((i) => i.id === effectiveInduksiId);
+    const ketuaId = data.ketuaKelasByInduksi?.[effectiveInduksiId];
+    const ketuaUser = ketuaId ? userMap.get(ketuaId) : null;
+    const plots = isKetuaMode
+      ? data.plotting.filter((p) => p.induksiId === effectiveInduksiId)
+      : data.plotting.filter(
+          (p) => p.induksiId === effectiveInduksiId && p.facilitatorId === currentUser?.id
+        );
+    const fasId = isKetuaMode ? plots[0]?.facilitatorId : currentUser?.id;
+    const fasUser = fasId ? userMap.get(fasId) : currentUser;
+
+    const rows = plots.map((p) => {
+      const peserta = userMap.get(p.participantId);
+      const att = data.attendance.find(
+        (a) => a.induksiId === effectiveInduksiId && a.participantId === p.participantId
+      );
+      return {
+        participantId: p.participantId,
+        accountNo: peserta?.accountNo || '-',
+        nim: peserta?.nim || peserta?.accountNo || '-',
+        fullName: peserta?.fullName || '-',
+        prodi: peserta?.prodi || '',
+        rawStatus: att?.status || 'belum',
+        status: att
+          ? `${att.status.charAt(0).toUpperCase() + att.status.slice(1)}${
+              att.mode === 'gps' ? ' (GPS)' : ''
+            }`
+          : 'Belum Presensi',
+      };
+    });
+
+    const bidangStudiList = Array.from(
+      new Set(rows.map((r) => r.prodi).filter((x) => x && x !== '-'))
+    );
+    const bidangStudi = bidangStudiList.join(', ') || '-';
+
+    const pIds = new Set(plots.map((p) => p.participantId));
+    const subs = data.submissions.filter(
+      (s) => s.induksiId === effectiveInduksiId && pIds.has(s.participantId)
+    );
+
+    const sessionAssignments = data.assignments.filter(
+      (a) => a.induksiId === effectiveInduksiId
+    );
+
+    const taskRows = plots.map((p) => {
+      const peserta = userMap.get(p.participantId);
+      const pSubs = subs.filter((s) => s.participantId === p.participantId);
+      const gradedSubs = pSubs.filter((s) => s.score !== null && s.score !== undefined);
+      const nilaiAkhir =
+        gradedSubs.length > 0
+          ? Math.round(
+              (gradedSubs.reduce((acc, s) => acc + Number(s.score || 0), 0) / gradedSubs.length) *
+                10
+            ) / 10
+          : '-';
+
+      let statusLabel = 'Belum Mengumpulkan';
+      if (pSubs.length > 0) {
+        if (pSubs.some((s) => s.status === 'revision')) statusLabel = 'Perlu Revisi';
+        else if (gradedSubs.length === pSubs.length) statusLabel = 'Sudah Dinilai';
+        else statusLabel = 'Terkumpul';
+      }
+
+      return {
+        accountNo: peserta?.accountNo || '-',
+        nim: peserta?.nim || peserta?.accountNo || '-',
+        fullName: peserta?.fullName || '-',
+        bidangStudi: peserta?.prodi || '-',
+        statusLabel,
+        nilaiAkhir,
+      };
+    });
+
+    const rekapAssignments = sessionAssignments.map((a) => ({
+      id: a.id,
+      title: a.title,
+    }));
+
+    const rekapRows = plots.map((p) => {
+      const peserta = userMap.get(p.participantId);
+      const byAssignment = {};
+      const scores = [];
+      sessionAssignments.forEach((asg) => {
+        const sub = subs.find(
+          (s) => s.participantId === p.participantId && s.assignmentId === asg.id
+        );
+        if (sub && sub.score !== null && sub.score !== undefined) {
+          scores.push(Number(sub.score));
+        }
+        byAssignment[asg.id] = {
+          score: sub?.score ?? '-',
+          feedback:
+            sub?.feedback ||
+            (sub?.submittedAt ? 'Terkumpul' : 'Belum Mengumpulkan'),
+        };
+      });
+      const hasilAkhir =
+        scores.length > 0
+          ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
+          : '-';
+
+      return {
+        accountNo: peserta?.accountNo || '-',
+        nim: peserta?.nim || peserta?.accountNo || '-',
+        fullName: peserta?.fullName || '-',
+        bidangStudi: peserta?.prodi || '-',
+        byAssignment,
+        hasilAkhir,
+      };
+    });
+
+    return {
+      induksiCode: induksi?.code || '-',
+      induksiTitle: induksi?.title || '-',
+      locationName: induksi?.locationName || '-',
+      startAt: induksi?.startAt || '',
+      endAt: induksi?.endAt || '',
+      bidangStudi,
+      facilitatorName: fasUser?.fullName || '-',
+      ketuaKelasName: ketuaUser?.fullName || '-',
+      reporterRole: isKetuaMode ? 'Ketua Kelas' : 'Fasilitator',
+      reporterName: currentUser?.fullName || '-',
+      taskFolderUrl: induksi?.taskFolderUrl || '',
+      recordingFolderUrl: induksi?.recordingFolderUrl || '',
+      totalPeserta: plots.length,
+      hadir: rows.filter((r) => r.rawStatus === 'hadir').length,
+      izin: rows.filter((r) => r.rawStatus === 'izin').length,
+      sakit: rows.filter((r) => r.rawStatus === 'sakit').length,
+      alpha: rows.filter((r) => r.rawStatus === 'alpha').length,
+      belumAbsen: rows.filter((r) => r.rawStatus === 'belum').length,
+      tugasTerkumpul: subs.length,
+      tugasDinilai: subs.filter((s) => s.status === 'graded').length,
+      attendanceMode: induksi?.attendanceMode === 'gps' ? 'Presensi Mandiri' : 'Oleh Fasilitator',
+      pesertaRows: rows,
+      taskRows,
+      rekapAssignments,
+      rekapRows,
+    };
+  }, [effectiveInduksiId, data, currentUser, isKetuaMode, userMap]);
+
+  const draftDocNumber = formatNomorSurat(
+    data.siteSettings?.baNumberFormat || '{{Nomor}}/BA/PPG-FITK/UINJKT/2026',
+    data.beritaAcara.length + 1
+  );
+
+  const liveMirrorBA = {
+    docNumber: draftDocNumber,
+    reporterRole: currentSnapshot.reporterRole,
+    signedAt: new Date().toISOString(),
+    autoSnapshot: currentSnapshot,
+    manualValues,
+    facilitatorSignature: signatureData,
+    signatureConfig: sigConfig,
+  };
+
+  const openGenerator = (induksiId) => {
+    const cfg = getEffectiveBAConfig(data, induksiId);
+    setSelectedInduksiId(induksiId);
+    setManualValues({});
+    setSignatureData('');
+    setSigConfig({
+      widthPx: 160,
+      heightPx: 72,
+      boxWidthPx: 260,
+      boxHeightPx: 124,
+      behindText: true,
+      opacity: 92,
+      offsetY: 4,
+      ...(cfg.template.signatureConfig || {}),
+    });
+    setEditing(true);
+  };
+
+  const handlePublish = () => {
+    const sched = getInduksiScheduleParts(currentSnapshot.startAt);
+    const nipField = (effectiveTemplate.extraFields || []).find(
+      (f) => f.tagKey?.toLowerCase() === 'nip fasilitator'
+    );
+    const nipVal = (nipField && manualValues[nipField.id]) || manualValues['ba-f-nip'] || '-';
+    const valueMap = {
+      'Nomor Surat': draftDocNumber,
+      Hari: sched.hari,
+      Tanggal: sched.tanggal,
+      Bulan: sched.bulan,
+      Tahun: sched.tahun,
+      'Hari, Tanggal': sched.hariTanggal,
+      'Bidang Studi': currentSnapshot.bidangStudi,
+      Fasilitator: currentSnapshot.facilitatorName,
+      'Nama Fasilitator': currentSnapshot.facilitatorName,
+      'NIP Fasilitator': nipVal,
+      'Link Folder Tugas': currentSnapshot.taskFolderUrl || 'Belum ditautkan Admin',
+      'Link Rekaman': currentSnapshot.recordingFolderUrl || 'Belum ditautkan Admin',
+    };
+    (effectiveTemplate.extraFields || []).forEach((f) => {
+      if (f.tagKey) valueMap[f.tagKey] = manualValues[f.id] || '';
+    });
+
+    const saved = generateBeritaAcara({
+      templateId: effectiveTemplate.id,
+      templateSnapshot: effectiveTemplate,
+      induksiId: effectiveInduksiId,
+      facilitatorId: isKetuaMode ? null : currentUser?.id,
+      createdById: currentUser?.id,
+      reporterRole: currentSnapshot.reporterRole,
+      docNumber: draftDocNumber,
+      autoSnapshot: { ...currentSnapshot, nipFasilitator: nipVal },
+      manualValues,
+      facilitatorSignature: signatureData,
+      signatureConfig: sigConfig,
+      renderedText: renderTemplateString(effectiveTemplate.rawContent || '', valueMap),
+    });
+    setEditing(false);
+    setPreviewBA(saved);
+  };
+
+  // SPLIT-SCREEN LIVE MIRROR WORKSPACE ketika mengisi Berita Acara!
+  if (editing) {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setEditing(false)}>
+              Kembali
+            </Button>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                Isi Berita Acara — {currentSnapshot.induksiCode}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Mirror preview dokumen resmi di sebelah kanan ter-update otomatis setiap Anda mengetik atau membubuhkan TTD.
+              </p>
+            </div>
+          </div>
+          <Button icon={Save} onClick={handlePublish}>
+            Terbitkan &amp; Arsipkan ke Drive
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* LEFT: Form Isian + TTD (6 cols) */}
+          <div className="xl:col-span-6 space-y-4">
+            <div className="p-4 rounded-2xl bg-brand-50/70 border border-brand-200/80 space-y-2.5">
+              <div className="flex items-center gap-2 text-brand-800">
+                <Sparkles className="w-4 h-4" />
+                <p className="text-xs font-extrabold uppercase tracking-wide">
+                  Link Folder Drive &amp; Data Auto-Fill
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {currentSnapshot.taskFolderUrl ? (
+                  <a
+                    href={currentSnapshot.taskFolderUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-brand-200 text-xs font-bold text-brand-700"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Folder Tugas Drive
+                  </a>
+                ) : (
+                  <span className="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                    Link Folder Tugas belum diatur Admin
+                  </span>
+                )}
+                {currentSnapshot.recordingFolderUrl ? (
+                  <a
+                    href={currentSnapshot.recordingFolderUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-xs font-bold text-sky-700"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    Folder Rekaman Drive
+                  </a>
+                ) : (
+                  <span className="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                    Link Folder Rekaman belum diatur Admin
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <DynamicFormRenderer
+              fields={effectiveTemplate.extraFields}
+              values={manualValues}
+              onChange={setManualValues}
+            />
+
+            {/* Signature Pad + Custom Behind-Text Size Controls */}
+            <SignaturePad
+              value={signatureData}
+              onChange={setSignatureData}
+              label="Tanda Tangan Fasilitator (Behind Text)"
+            />
+
+            <Card padding="p-4" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold text-slate-800">
+                  Penyesuaian Ukuran TTD di Kotak
+                </p>
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(sigConfig.behindText)}
+                    onChange={(e) =>
+                      setSigConfig((prev) => ({ ...prev, behindText: e.target.checked }))
+                    }
+                    className="accent-brand-600 w-4 h-4 rounded"
+                  />
+                  Behind Text
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">
+                    Lebar: <strong className="tabular-nums">{sigConfig.widthPx}px</strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={80}
+                    max={280}
+                    value={sigConfig.widthPx}
+                    onChange={(e) =>
+                      setSigConfig((prev) => ({ ...prev, widthPx: Number(e.target.value) }))
+                    }
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">
+                    Tinggi: <strong className="tabular-nums">{sigConfig.heightPx}px</strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={36}
+                    max={140}
+                    value={sigConfig.heightPx}
+                    onChange={(e) =>
+                      setSigConfig((prev) => ({ ...prev, heightPx: Number(e.target.value) }))
+                    }
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">
+                    Posisi Y: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={-16}
+                    max={60}
+                    value={sigConfig.offsetY}
+                    onChange={(e) =>
+                      setSigConfig((prev) => ({ ...prev, offsetY: Number(e.target.value) }))
+                    }
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">
+                    Opasitas: <strong className="tabular-nums">{sigConfig.opacity}%</strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={40}
+                    max={100}
+                    value={sigConfig.opacity}
+                    onChange={(e) =>
+                      setSigConfig((prev) => ({ ...prev, opacity: Number(e.target.value) }))
+                    }
+                    className="w-full accent-brand-600"
+                  />
+                </label>
+              </div>
+            </Card>
+          </div>
+
+          {/* RIGHT: ALWAYS-VISIBLE LIVE MIRROR PREVIEW (6 cols, sticky!) */}
+          <div className="xl:col-span-6 xl:sticky xl:top-20 space-y-3 max-h-[calc(100vh-6rem)] overflow-y-auto pr-1">
+            <div className="flex items-center justify-between">
+              <Badge tone="brand" icon={Eye}>
+                Mirror Preview Dokumen Resmi (Live)
+              </Badge>
+              <Button size="sm" variant="secondary" icon={Printer} onClick={() => window.print()}>
+                Cetak PDF
+              </Button>
+            </div>
+            <BeritaAcaraDocument
+              template={effectiveTemplate}
+              beritaAcara={liveMirrorBA}
+              verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Berita Acara ({isKetuaMode ? 'Ketua Kelas' : 'Fasilitator'})
+          </h2>
+          <p className="text-sm text-slate-500">
+            Saat membuat Berita Acara, layar terbagi menjadi Form Isian + Mirror Preview dokumen resmi secara langsung.
+          </p>
+        </div>
+        {canCreate ? (
+          <div className="flex items-center gap-2">
+            <select
+              value={effectiveInduksiId}
+              onChange={(e) => setSelectedInduksiId(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800"
+            >
+              {availableSessions.length === 0 ? (
+                <option value="">Belum ada sesi aktif</option>
+              ) : (
+                availableSessions.map((ind) => (
+                  <option key={ind.id} value={ind.id}>
+                    {ind.code}
+                  </option>
+                ))
+              )}
+            </select>
+            <Button
+              icon={Plus}
+              disabled={!effectiveInduksiId}
+              onClick={() => openGenerator(effectiveInduksiId)}
+            >
+              Buat Berita Acara
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {!canCreate ? (
+        <div className="p-4 rounded-2xl border border-sky-200 bg-sky-50/80 text-sky-900 flex items-start gap-3">
+          <Info className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-bold">
+              Skema Berita Acara saat ini ditugaskan ke:{' '}
+              {baScheme === 'ketua_kelas' ? 'Ketua Kelas' : 'Fasilitator'}
+            </p>
+            <p className="text-xs text-sky-800 mt-0.5">
+              Admin mengatur penanggung jawab pembuatan Berita Acara melalui menu Pengaturan.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <Card className="space-y-4">
+        <CardHeader
+          title="Arsip Berita Acara"
+          description="Tersimpan rapi dengan tanda tangan Behind Text dan tautan folder Drive."
+        />
+
+        {myBAs.length === 0 ? (
+          <div className="p-10 text-center border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+            <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+            <p className="text-sm font-bold text-slate-700">Belum ada Berita Acara diterbitkan</p>
+            <p className="text-xs text-slate-500 mt-1">
+              {canCreate
+                ? 'Klik "Buat Berita Acara" untuk mengisi form sambil melihat mirror preview langsung.'
+                : 'Menunggu penerbitan Berita Acara oleh penanggung jawab.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {myBAs.map((ba) => (
+              <div
+                key={ba.id}
+                className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="brand">{ba.autoSnapshot?.induksiCode}</Badge>
+                      <Badge tone="neutral">{ba.reporterRole || 'Fasilitator'}</Badge>
+                    </div>
+                    <h4 className="text-sm font-bold text-slate-900 mt-2">
+                      {ba.autoSnapshot?.induksiTitle}
+                    </h4>
+                    <p className="text-xs text-slate-500 tabular-nums mt-0.5">{ba.docNumber}</p>
+                  </div>
+                  <Badge tone="info">Terbit</Badge>
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-600 pt-2 border-t border-slate-200/70">
+                  <span>
+                    Hadir {ba.autoSnapshot?.hadir}/{ba.autoSnapshot?.totalPeserta} •{' '}
+                    {formatDateTimeID(ba.signedAt)}
+                  </span>
+                  <Button size="sm" variant="secondary" icon={Eye} onClick={() => setPreviewBA(ba)}>
+                    Lihat / Cetak
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {!isKetuaMode && myEmails.length > 0 ? (
+        <Card className="space-y-3">
+          <CardHeader
+            title={`Notifikasi Masuk ke Email (${currentUser?.email || 'Fasilitator'})`}
+            description="Setiap Berita Acara yang selesai dibuat (baik oleh Anda maupun Ketua Kelas) otomatis dikirim ke email Anda."
+          />
+          <div className="space-y-2">
+            {myEmails.map((mail) => (
+              <div
+                key={mail.id}
+                className="p-3.5 rounded-2xl border border-brand-100 bg-brand-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Mail className="w-4 h-4 text-brand-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate">{mail.subject}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Dikirim ke <span className="font-semibold">{mail.recipientEmail}</span> • Oleh{' '}
+                      {mail.reporterName} ({mail.reporterRole})
+                    </p>
+                  </div>
+                </div>
+                <Badge tone="brand">{formatDateTimeID(mail.sentAt)}</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      <Modal
+        open={Boolean(previewBA)}
+        onClose={() => setPreviewBA(null)}
+        title="Pratinjau Dokumen Berita Acara"
+        description="Gunakan tombol Cetak / Simpan PDF untuk mengekspor dokumen resmi."
+        size="2xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPreviewBA(null)}>
+              Tutup
+            </Button>
+            <Button icon={Printer} onClick={() => window.print()}>
+              Cetak / Simpan PDF
+            </Button>
+          </>
+        }
+      >
+        <BeritaAcaraDocument
+          template={
+            previewBA?.templateSnapshot ||
+            getEffectiveBAConfig(data, previewBA?.induksiId).template
+          }
+          beritaAcara={previewBA}
+          verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+          onOpenVerification={(docNum) => {
+            setPreviewBA(null);
+            window.open(`/?verify=${encodeURIComponent(docNum)}`, '_blank');
+          }}
+        />
+      </Modal>
+    </div>
+  );
+}

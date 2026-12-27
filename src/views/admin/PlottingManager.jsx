@@ -1,0 +1,452 @@
+import React, { useMemo, useState } from 'react';
+import {
+  UserPlus,
+  Trash2,
+  Search,
+  CheckSquare,
+  Square,
+  FolderCheck,
+  Users,
+  Crown,
+  Download,
+  UploadCloud,
+  FileSpreadsheet,
+  AlertTriangle,
+  CheckCircle2,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext.jsx';
+import {
+  downloadPlottingTemplateXlsx,
+  exportPlottingToXlsx,
+  parsePlottingXlsx,
+} from '../../utils/excelHelper.js';
+import { Card, CardHeader } from '../../components/ui/Card.jsx';
+import { Badge } from '../../components/ui/Badge.jsx';
+import { Button } from '../../components/ui/Button.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
+import { EmptyState } from '../../components/ui/EmptyState.jsx';
+
+export function PlottingManager() {
+  const { data, assignPlotting, removePlotting, setKetuaKelas, importPlottingBatch, pushToast } =
+    useApp();
+  const [selectedInduksiId, setSelectedInduksiId] = useState(data.induksiList[0]?.id || '');
+  const fasilitatorList = useMemo(
+    () => data.users.filter((u) => u.role === 'fasilitator'),
+    [data.users]
+  );
+  const pesertaList = useMemo(
+    () => data.users.filter((u) => u.role === 'peserta'),
+    [data.users]
+  );
+  const [selectedFasilitatorId, setSelectedFasilitatorId] = useState(fasilitatorList[0]?.id || '');
+  const [selectedPesertaIds, setSelectedPesertaIds] = useState([]);
+  const [query, setQuery] = useState('');
+  const [importPreview, setImportPreview] = useState([]);
+  const [importFileName, setImportFileName] = useState('');
+
+  const sessionPlots = useMemo(
+    () => data.plotting.filter((p) => p.induksiId === selectedInduksiId),
+    [data.plotting, selectedInduksiId]
+  );
+
+  const plotMap = useMemo(() => {
+    const map = new Map();
+    sessionPlots.forEach((p) => map.set(p.participantId, p.facilitatorId));
+    return map;
+  }, [sessionPlots]);
+
+  const userMap = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
+
+  const filteredPeserta = useMemo(() => {
+    if (!query.trim()) return pesertaList;
+    const q = query.trim().toLowerCase();
+    return pesertaList.filter(
+      (p) =>
+        p.fullName.toLowerCase().includes(q) ||
+        p.accountNo.toLowerCase().includes(q) ||
+        p.prodi.toLowerCase().includes(q)
+    );
+  }, [pesertaList, query]);
+
+  const togglePeserta = (id) => {
+    setSelectedPesertaIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkAssign = () => {
+    if (!selectedInduksiId || !selectedFasilitatorId || selectedPesertaIds.length === 0) return;
+    assignPlotting(selectedInduksiId, selectedFasilitatorId, selectedPesertaIds);
+    setSelectedPesertaIds([]);
+  };
+
+  const currentInduksi = data.induksiList.find((i) => i.id === selectedInduksiId);
+
+  const handleUploadPlotting = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = await parsePlottingXlsx(file, {
+        induksiList: data.induksiList,
+        facilitators: fasilitatorList,
+        participants: pesertaList,
+        fallbackInduksiId: selectedInduksiId,
+      });
+      if (parsed.length === 0) {
+        pushToast('File Excel plotting kosong atau format kolom tidak sesuai.', 'warning');
+      } else {
+        setImportPreview(parsed);
+        setImportFileName(file.name);
+      }
+    } catch (err) {
+      pushToast(`Gagal membaca file Excel: ${err.message}`, 'warning');
+    }
+    e.target.value = '';
+  };
+
+  if (data.induksiList.length === 0 || fasilitatorList.length === 0 || pesertaList.length === 0) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">Plotting Fasilitator &amp; Peserta</h2>
+          <p className="text-sm text-slate-500">
+            Tentukan siapa yang mendampingi setiap peserta pada masing-masing sesi Induksi.
+          </p>
+        </div>
+        <EmptyState
+          icon={Users}
+          title="Prasyarat plotting belum lengkap"
+          description={`Saat ini tersedia: ${fasilitatorList.length} Fasilitator, ${pesertaList.length} Peserta (WOS), dan ${data.induksiList.length} Sesi Induksi. Buat akun Fasilitator, tarik data mahasiswa dari Web Of Services, dan buat minimal 1 sesi Induksi terlebih dahulu.`}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">Plotting Fasilitator &amp; Peserta</h2>
+          <p className="text-sm text-slate-500">
+            Plot manual atau gunakan <strong>Template Excel (.xlsx)</strong> yang tertanam Kode Induksi &amp; Kode Fasilitator dari sistem.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedInduksiId}
+            onChange={(e) => {
+              setSelectedInduksiId(e.target.value);
+              setSelectedPesertaIds([]);
+            }}
+            className="h-10 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-card"
+          >
+            {data.induksiList.map((ind) => (
+              <option key={ind.id} value={ind.id}>
+                {ind.code} — {ind.title}
+              </option>
+            ))}
+          </select>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={Download}
+            onClick={() =>
+              downloadPlottingTemplateXlsx({
+                selectedInduksi: currentInduksi,
+                induksiList: data.induksiList,
+                facilitators: fasilitatorList,
+                participants: pesertaList,
+                existingPlotting: data.plotting,
+                ketuaKelasByInduksi: data.ketuaKelasByInduksi,
+              })
+            }
+          >
+            Template .xlsx
+          </Button>
+          <label className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-xl border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 cursor-pointer transition-colors">
+            <UploadCloud className="w-4 h-4" />
+            Import .xlsx
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleUploadPlotting}
+              className="hidden"
+            />
+          </label>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={FileSpreadsheet}
+            disabled={sessionPlots.length === 0}
+            onClick={() =>
+              exportPlottingToXlsx({
+                selectedInduksi: currentInduksi,
+                plotting: data.plotting,
+                users: data.users,
+                ketuaKelasByInduksi: data.ketuaKelasByInduksi,
+              })
+            }
+          >
+            Export .xlsx
+          </Button>
+        </div>
+      </div>
+
+      {/* Ringkasan per Fasilitator */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {fasilitatorList.map((fas) => {
+          const assignedCount = sessionPlots.filter((p) => p.facilitatorId === fas.id).length;
+          return (
+            <Card key={fas.id} className="flex items-center justify-between gap-4" padding="p-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-sky-700 uppercase">Fasilitator</p>
+                <p className="text-sm font-bold text-slate-900 truncate mt-0.5">{fas.fullName}</p>
+                <p className="text-xs text-slate-500 truncate">{fas.accountNo}</p>
+              </div>
+              <Badge tone="info">{assignedCount} Peserta</Badge>
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Bulk Assign Toolbar */}
+      <Card className="space-y-4">
+        <CardHeader
+          title={`Daftar Plotting — ${currentInduksi?.code || ''}`}
+          description="Centang peserta untuk memplotting atau memindahkan ke fasilitator tujuan."
+        />
+
+        <div className="flex flex-col lg:flex-row gap-3 lg:items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Cari nama, nomor akun, atau prodi..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="w-full h-10 pl-9 pr-3 text-sm rounded-xl border border-slate-200 bg-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedFasilitatorId}
+              onChange={(e) => setSelectedFasilitatorId(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800"
+            >
+              {fasilitatorList.map((f) => (
+                <option key={f.id} value={f.id}>
+                  Plot ke: {f.fullName}
+                </option>
+              ))}
+            </select>
+            <Button
+              icon={UserPlus}
+              disabled={selectedPesertaIds.length === 0}
+              onClick={handleBulkAssign}
+            >
+              Simpan Plotting ({selectedPesertaIds.length})
+            </Button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-3 text-left w-12">Pilih</th>
+                <th className="px-4 py-3 text-left">Nomor Akun</th>
+                <th className="px-4 py-3 text-left">Nama Peserta</th>
+                <th className="px-4 py-3 text-left">Program Studi</th>
+                <th className="px-4 py-3 text-left">Fasilitator Pendamping</th>
+                <th className="px-4 py-3 text-left">Peran Kelas (BA)</th>
+                <th className="px-4 py-3 text-left">Folder Drive</th>
+                <th className="px-4 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {filteredPeserta.map((p) => {
+                const fasId = plotMap.get(p.id);
+                const fas = fasId ? userMap.get(fasId) : null;
+                const checked = selectedPesertaIds.includes(p.id);
+                const isKetua = data.ketuaKelasByInduksi?.[selectedInduksiId] === p.id;
+                return (
+                  <tr key={p.id} className={checked ? 'bg-brand-50/40' : 'hover:bg-slate-50/70'}>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => togglePeserta(p.id)}
+                        className="text-slate-500 hover:text-brand-700"
+                        aria-label={`Pilih ${p.fullName}`}
+                      >
+                        {checked ? (
+                          <CheckSquare className="w-5 h-5 text-brand-700" />
+                        ) : (
+                          <Square className="w-5 h-5" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 font-semibold tabular-nums text-slate-700">
+                      {p.accountNo}
+                    </td>
+                    <td className="px-4 py-3 font-bold text-slate-900">{p.fullName}</td>
+                    <td className="px-4 py-3 text-slate-600">{p.prodi}</td>
+                    <td className="px-4 py-3">
+                      {fas ? (
+                        <Badge tone="brand">{fas.fullName}</Badge>
+                      ) : (
+                        <Badge tone="warning">Belum Diplotting</Badge>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {fas ? (
+                        <button
+                          type="button"
+                          onClick={() => setKetuaKelas(selectedInduksiId, isKetua ? null : p.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all ${
+                            isKetua
+                              ? 'bg-amber-50 border-amber-300 text-amber-800 shadow-card'
+                              : 'bg-white border-slate-200 text-slate-500 hover:border-brand-300 hover:text-brand-700'
+                          }`}
+                        >
+                          <Crown className="w-3.5 h-3.5" />
+                          {isKetua ? 'Ketua Kelas' : 'Jadikan Ketua'}
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-500">
+                      {fas ? (
+                        <span className="inline-flex items-center gap-1 text-brand-800 font-medium">
+                          <FolderCheck className="w-3.5 h-3.5" />
+                          Siap
+                        </span>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {fas ? (
+                        <button
+                          type="button"
+                          onClick={() => removePlotting(selectedInduksiId, p.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                          title="Hapus dari sesi ini"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          onClick={() =>
+                            assignPlotting(selectedInduksiId, selectedFasilitatorId, [p.id])
+                          }
+                        >
+                          Plot
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Modal Preview & Validasi Trigger Import Excel Plotting */}
+      {(() => {
+        const validRows = importPreview.filter((r) => r.valid);
+        const invalidRows = importPreview.filter((r) => !r.valid);
+        return (
+          <Modal
+            open={importPreview.length > 0}
+            onClose={() => setImportPreview([])}
+            title={`Validasi Import Plotting (${importFileName})`}
+            description={`Validasi otomatis terhadap Trigger Induksi, Kode Fasilitator, dan Nomor Akun Peserta.`}
+            size="2xl"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setImportPreview([])}>
+                  Batal
+                </Button>
+                <Button
+                  icon={UploadCloud}
+                  disabled={validRows.length === 0}
+                  onClick={() => {
+                    importPlottingBatch(validRows);
+                    setImportPreview([]);
+                  }}
+                >
+                  Simpan {validRows.length} Plotting Valid
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <Badge tone="brand" icon={CheckCircle2}>
+                  {validRows.length} Baris Valid
+                </Badge>
+                {invalidRows.length > 0 ? (
+                  <Badge tone="danger" icon={AlertTriangle}>
+                    {invalidRows.length} Baris Perlu Perbaikan (Dilewati)
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2.5 text-left">Baris</th>
+                      <th className="px-3 py-2.5 text-left">Induksi (Trigger)</th>
+                      <th className="px-3 py-2.5 text-left">Peserta</th>
+                      <th className="px-3 py-2.5 text-left">Fasilitator (Trigger)</th>
+                      <th className="px-3 py-2.5 text-left">Peran</th>
+                      <th className="px-3 py-2.5 text-left">Status Validasi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {importPreview.map((r) => (
+                      <tr key={r.rowNumber} className={r.valid ? '' : 'bg-rose-50/50'}>
+                        <td className="px-3 py-2 tabular-nums text-slate-500">#{r.rowNumber}</td>
+                        <td className="px-3 py-2 font-bold text-slate-800">
+                          {r.matchedInduksi?.code || r.induksiKey}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="font-bold tabular-nums">{r.pesertaAcc}</span>
+                          {r.matchedPeserta ? (
+                            <span className="text-slate-500 block">{r.matchedPeserta.fullName}</span>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="font-bold tabular-nums">{r.fasKey}</span>
+                          {r.matchedFas ? (
+                            <span className="text-slate-500 block">{r.matchedFas.fullName}</span>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2">
+                          {r.isKetuaKelas ? <Badge tone="warning">Ketua Kelas</Badge> : 'Peserta'}
+                        </td>
+                        <td className="px-3 py-2">
+                          {r.valid ? (
+                            <Badge tone="brand">Siap Diimpor</Badge>
+                          ) : (
+                            <span className="text-rose-700 font-semibold">{r.errorText}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
+    </div>
+  );
+}

@@ -1,0 +1,440 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ClipboardCheck,
+  FolderOpen,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Lock,
+  FileText,
+  BookOpen,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext.jsx';
+import { STUDI_KASUS_PROMPTS } from '../../data/seedData.js';
+import { Card } from '../../components/ui/Card.jsx';
+import { Badge } from '../../components/ui/Badge.jsx';
+import { Button } from '../../components/ui/Button.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
+import { EmptyState } from '../../components/ui/EmptyState.jsx';
+import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
+import { formatDateTimeID, getCountdownWib, parseWibDate } from '../../utils/geo.js';
+
+export function PesertaAssignments() {
+  const { data, currentUser, submitAssignment, pushToast } = useApp();
+  const [activeAsg, setActiveAsg] = useState(null);
+  const [values, setValues] = useState({});
+  const [files, setFiles] = useState([]);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const published = useMemo(() => {
+    const activeIds = new Set(
+      data.induksiList.filter((i) => i.status === 'open').map((i) => i.id)
+    );
+    const plottedIds = new Set(
+      data.plotting
+        .filter((p) => p.participantId === currentUser?.id)
+        .map((p) => p.induksiId)
+    );
+    return data.assignments.filter(
+      (a) =>
+        (a.status === 'published' || a.status === 'closed') &&
+        activeIds.has(a.induksiId) &&
+        (plottedIds.size === 0 || plottedIds.has(a.induksiId))
+    );
+  }, [data.assignments, data.induksiList, data.plotting, currentUser]);
+
+  // Ambil jadwal Studi Kasus dari Fasilitator yang memplotting peserta pada sesi tersebut
+  const getStudiKasusContext = (asg) => {
+    if (!asg) return null;
+    const hasSkField = (asg.fields || []).some((f) => f.type === 'studi_kasus');
+    if (!hasSkField) return null;
+    const plot = data.plotting.find(
+      (p) => p.induksiId === asg.induksiId && p.participantId === currentUser?.id
+    );
+    const schedule = (data.studiKasusSchedules || []).find(
+      (s) => s.induksiId === asg.induksiId && s.facilitatorId === plot?.facilitatorId
+    );
+    const paket = schedule
+      ? (data.studiKasusBank || []).find((b) => b.id === schedule.paketId)
+      : null;
+    return { schedule, paket };
+  };
+
+  // Expand field bertipe 'studi_kasus' menjadi 4 kotak pemantik anti-Enter
+  const expandFields = (asg, skCtx) => {
+    const expanded = [];
+    (asg?.fields || []).forEach((f) => {
+      if (f.type === 'studi_kasus') {
+        STUDI_KASUS_PROMPTS.forEach((p) => {
+          expanded.push({
+            ...p,
+            type: 'paragraph',
+            rows: 4,
+            noEnter: true,
+            required: true,
+            maxChars: skCtx?.paket?.maxChars || 1500,
+          });
+        });
+      } else {
+        expanded.push(f);
+      }
+    });
+    return expanded;
+  };
+
+  const openAssignment = (asg) => {
+    const existing = data.submissions.find(
+      (s) => s.assignmentId === asg.id && s.participantId === currentUser?.id
+    );
+    setValues(existing?.answers ? JSON.parse(JSON.stringify(existing.answers)) : {});
+    setFiles(existing?.files ? JSON.parse(JSON.stringify(existing.files)) : []);
+    setActiveAsg(asg);
+  };
+
+  const activeSub = activeAsg
+    ? data.submissions.find(
+        (s) => s.assignmentId === activeAsg.id && s.participantId === currentUser?.id
+      )
+    : null;
+  const activeSkCtx = getStudiKasusContext(activeAsg);
+  const activeEffectiveDue = activeSkCtx?.schedule?.endAt || activeAsg?.dueAt;
+  const activeStartAt = activeSkCtx?.schedule?.startAt || null;
+  const activeNotStarted = Boolean(
+    activeStartAt && parseWibDate(activeStartAt) && parseWibDate(activeStartAt).getTime() > Date.now()
+  );
+  const activeCountdown = activeAsg ? getCountdownWib(activeEffectiveDue) : { expired: false };
+  const activeIsClosed = Boolean(
+    activeAsg && (activeAsg.status === 'closed' || activeCountdown.expired)
+  );
+  // Aturan: Peserta tidak bisa edit jika sudah dinilai ('graded'), kecuali dikembalikan ('revision')
+  const activeIsGradedLocked = activeSub?.status === 'graded';
+  const activeMaxEdits = activeAsg?.maxEdits ?? 1;
+  const activeEditCount = activeSub?.editCount ?? 0;
+  const activeEditExhausted = Boolean(
+    activeSub &&
+      activeSub.submittedAt &&
+      activeMaxEdits >= 0 &&
+      activeEditCount >= activeMaxEdits &&
+      activeSub.status !== 'revision'
+  );
+  const isReadOnlyModal =
+    activeIsClosed || activeIsGradedLocked || activeEditExhausted || activeNotStarted;
+  const activeExpandedFields = expandFields(activeAsg, activeSkCtx);
+
+  const handleSubmit = () => {
+    if (!activeAsg || isReadOnlyModal) return;
+    const missing = activeExpandedFields.find((f) => {
+      if (!f.required) return false;
+      if (f.type === 'file_upload') {
+        return !files.some((file) => !file.fieldId || file.fieldId === f.id);
+      }
+      const val = values[f.id];
+      if (Array.isArray(val)) return val.length === 0;
+      return val === undefined || val === null || String(val).trim() === '';
+    });
+
+    if (missing) {
+      pushToast(`Pertanyaan wajib belum diisi: "${missing.label}"`, 'warning');
+      return;
+    }
+
+    submitAssignment({
+      assignmentId: activeAsg.id,
+      induksiId: activeAsg.induksiId,
+      participantId: currentUser?.id,
+      answers: values,
+      files,
+    });
+    setActiveAsg(null);
+  };
+
+  const formatAnswerSummary = (val) => {
+    if (Array.isArray(val)) return val.length > 0 ? val.join(', ') : '-';
+    if (val === undefined || val === null || String(val).trim() === '') return '-';
+    return String(val);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-lg font-extrabold text-slate-900">Daftar Penugasan (WIB)</h2>
+        <p className="text-sm text-slate-500">
+          Form tutup otomatis sesuai timer WIB. Jika sudah dinilai Fasilitator, jawaban terkunci (kecuali dikembalikan untuk revisi).
+        </p>
+      </div>
+
+      {published.length === 0 ? (
+        <EmptyState
+          icon={ClipboardCheck}
+          title="Belum ada penugasan dipublikasikan"
+          description="Tugas yang dibuat Admin melalui Form Builder akan tampil di sini."
+        />
+      ) : null}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {published.map((asg) => {
+          const induksi = data.induksiList.find((i) => i.id === asg.induksiId);
+          const sub = data.submissions.find(
+            (s) => s.assignmentId === asg.id && s.participantId === currentUser?.id
+          );
+          const skCtx = getStudiKasusContext(asg);
+          const effectiveDue = skCtx?.schedule?.endAt || asg.dueAt;
+          const countdown = getCountdownWib(effectiveDue);
+          const isClosed = asg.status === 'closed' || countdown.expired;
+          const isGradedLocked = sub?.status === 'graded';
+          const maxEdits = asg.maxEdits ?? 1;
+          const editsUsed = sub?.editCount ?? 0;
+          const editExhausted =
+            Boolean(sub?.submittedAt) &&
+            maxEdits >= 0 &&
+            editsUsed >= maxEdits &&
+            sub?.status !== 'revision';
+
+          return (
+            <Card key={asg.id} className="flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-slate-900 text-white">
+                      {asg.code}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500">{induksi?.code}</span>
+                    {skCtx ? <Badge tone="info">Studi Kasus</Badge> : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isClosed ? (
+                      <Badge tone="danger" icon={Lock}>
+                        Ditutup Otomatis
+                      </Badge>
+                    ) : (
+                      <Badge tone="brand" icon={Clock}>
+                        {countdown.label}
+                      </Badge>
+                    )}
+                    {sub ? (
+                      <Badge
+                        tone={
+                          sub.status === 'graded'
+                            ? 'brand'
+                            : sub.status === 'revision'
+                            ? 'warning'
+                            : 'info'
+                        }
+                        icon={sub.status === 'revision' ? AlertCircle : CheckCircle2}
+                      >
+                        {sub.status === 'graded'
+                          ? `Nilai: ${sub.score}/${asg.maxScore}`
+                          : sub.status === 'revision'
+                          ? 'Perlu Revisi'
+                          : 'Terkumpul'}
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral">Belum Dikerjakan</Badge>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">{asg.title}</h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                    {skCtx?.paket
+                      ? `Paket dari Fasilitator: ${skCtx.paket.code} [${skCtx.paket.category}] — ${skCtx.paket.title}`
+                      : asg.description}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-600 space-y-1">
+                  <p>
+                    <span className="font-semibold text-slate-800">Tutup Otomatis:</span>{' '}
+                    {formatDateTimeID(effectiveDue)} •{' '}
+                    <span className="font-semibold text-slate-800">Batas Edit:</span>{' '}
+                    {maxEdits < 0
+                      ? 'Tanpa batas'
+                      : sub?.submittedAt
+                      ? `${Math.max(0, maxEdits - editsUsed)} dari ${maxEdits} tersisa`
+                      : `${maxEdits}x setelah kirim`}
+                  </p>
+                  <p className="flex items-center gap-1.5 text-brand-800 font-medium">
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {induksi?.code} / 03_Tugas_Mahasiswa / {currentUser?.accountNo} -{' '}
+                      {currentUser?.fullName}
+                    </span>
+                  </p>
+                </div>
+
+                {sub?.feedback ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
+                    <p className="font-bold uppercase text-[11px]">Catatan Fasilitator:</p>
+                    <p className="mt-0.5 leading-relaxed">{sub.feedback}</p>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex justify-end">
+                <Button
+                  icon={isClosed || isGradedLocked || editExhausted ? FileText : ClipboardCheck}
+                  variant={isClosed || isGradedLocked || editExhausted ? 'secondary' : 'primary'}
+                  onClick={() => openAssignment(asg)}
+                >
+                  {isClosed || isGradedLocked
+                    ? 'Lihat Rangkuman Jawaban'
+                    : !sub?.submittedAt
+                    ? 'Kerjakan Tugas'
+                    : sub.status === 'revision'
+                    ? 'Kirim Ulang Revisi'
+                    : editExhausted
+                    ? 'Lihat Rangkuman (Batas Edit Habis)'
+                    : 'Edit Jawaban'}
+                </Button>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+
+      <Modal
+        open={Boolean(activeAsg)}
+        onClose={() => setActiveAsg(null)}
+        title={activeAsg ? `${activeAsg.code} — ${activeAsg.title}` : ''}
+        description={
+          activeIsClosed
+            ? `Waktu pengerjaan sudah berakhir (${formatDateTimeID(activeEffectiveDue)}). Berikut rangkuman jawaban Anda.`
+            : activeIsGradedLocked
+            ? 'Tugas sudah dinilai Fasilitator — hanya bisa dilihat kecuali dikembalikan untuk revisi.'
+            : activeAsg?.description
+        }
+        size="xl"
+        footer={
+          isReadOnlyModal ? (
+            <Button variant="secondary" onClick={() => setActiveAsg(null)}>
+              Tutup Rangkuman
+            </Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setActiveAsg(null)}>
+                Batal
+              </Button>
+              <Button icon={Send} onClick={handleSubmit}>
+                {activeSub?.submittedAt ? 'Simpan Perubahan Jawaban' : 'Kumpulkan & Simpan ke Drive'}
+              </Button>
+            </>
+          )
+        }
+      >
+        {activeAsg ? (
+          isReadOnlyModal ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/70 text-rose-900 flex items-start gap-3">
+                <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <p className="font-extrabold text-sm">
+                    {activeNotStarted
+                      ? `Belum Dimulai (Mulai ${formatDateTimeID(activeStartAt)})`
+                      : activeIsGradedLocked
+                      ? 'Tugas Sudah Dinilai Fasilitator (Terkunci)'
+                      : activeIsClosed
+                      ? 'Waktu Habis — Form Ditutup Otomatis (WIB)'
+                      : 'Batas Kesempatan Edit Sudah Terpenuhi'}
+                  </p>
+                  <p>
+                    {activeSub?.submittedAt
+                      ? `Terakhir dikirim pada ${formatDateTimeID(activeSub.submittedAt)}.`
+                      : 'Belum ada jawaban yang dikirimkan.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    Rangkuman Jawaban Anda
+                  </span>
+                  {activeSub?.score !== null && activeSub?.score !== undefined ? (
+                    <Badge tone="brand">
+                      Nilai: {activeSub.score}/{activeAsg.maxScore}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {activeExpandedFields.map((field, idx) => (
+                    <div key={field.id} className="p-4 space-y-1">
+                      <p className="text-xs font-bold text-slate-600">
+                        {idx + 1}. {field.label}
+                      </p>
+                      {field.type === 'file_upload' ? (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {(activeSub?.files || []).length > 0 ? (
+                            activeSub.files.map((f, i) => (
+                              <Badge key={i} tone="info" icon={FileText}>
+                                {f.name}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-slate-400 italic">Tidak ada file</span>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
+                          {formatAnswerSummary(activeSub?.answers?.[field.id])}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-brand-50/70 border border-brand-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-brand-900">
+                <span className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-brand-700" />
+                  Tutup otomatis: <strong>{formatDateTimeID(activeEffectiveDue)}</strong> (
+                  {activeCountdown.label})
+                </span>
+                <Badge tone="brand">
+                  {activeMaxEdits < 0
+                    ? 'Edit tanpa batas'
+                    : `Sisa edit: ${Math.max(0, activeMaxEdits - activeEditCount)}x`}
+                </Badge>
+              </div>
+
+              {activeSkCtx ? (
+                activeSkCtx.paket ? (
+                  <div className="p-4 rounded-2xl bg-sky-50/80 border border-sky-200 space-y-1.5">
+                    <div className="flex items-center gap-2 text-sky-900 font-bold text-xs">
+                      <BookOpen className="w-4 h-4 text-sky-700" />
+                      {activeSkCtx.paket.code} [{activeSkCtx.paket.category}] —{' '}
+                      {activeSkCtx.paket.title}
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                      {activeSkCtx.paket.caseText}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    Fasilitator pendamping belum memilih Paket Soal Studi Kasus untuk sesi ini.
+                  </div>
+                )
+              ) : null}
+
+              <DynamicFormRenderer
+                fields={activeExpandedFields}
+                values={values}
+                files={files}
+                onChange={setValues}
+                onFilesChange={setFiles}
+              />
+            </div>
+          )
+        ) : null}
+      </Modal>
+    </div>
+  );
+}

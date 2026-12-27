@@ -1,0 +1,384 @@
+import * as XLSX from 'xlsx';
+
+const FACILITATOR_HEADERS = [
+  'Nomor Akun',
+  'Nama Lengkap',
+  'Password Akses',
+  'Email Institusi',
+  'Status',
+];
+
+export function downloadFacilitatorTemplateXlsx() {
+  const sampleRows = [
+    {
+      'Nomor Akun': 'FAS001',
+      'Nama Lengkap': 'Dr. Hendra Kurniawan, M.Pd.',
+      'Password Akses': 'fas001',
+      'Email Institusi': 'hendra.kurniawan@fitk-uinjkt.ac.id',
+      Status: 'AKTIF',
+    },
+    {
+      'Nomor Akun': 'FAS002',
+      'Nama Lengkap': 'Siti Aminah, M.Si.',
+      'Password Akses': 'fas002',
+      'Email Institusi': 'siti.aminah@fitk-uinjkt.ac.id',
+      Status: 'AKTIF',
+    },
+  ];
+
+  const ws = XLSX.utils.json_to_sheet(sampleRows, { header: FACILITATOR_HEADERS });
+  ws['!cols'] = [{ wch: 15 }, { wch: 32 }, { wch: 18 }, { wch: 34 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Template_Fasilitator');
+  XLSX.writeFile(wb, 'Template_Import_Fasilitator.xlsx');
+}
+
+export function exportFacilitatorsToXlsx(facilitators = []) {
+  const rows = facilitators.map((f) => ({
+    'Nomor Akun': f.accountNo,
+    'Nama Lengkap': f.fullName,
+    'Password Akses': f.nik,
+    'Email Institusi': f.email || '-',
+    Status: f.isActive === false ? 'NON-AKTIF' : 'AKTIF',
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(rows, { header: FACILITATOR_HEADERS });
+  ws['!cols'] = [{ wch: 15 }, { wch: 32 }, { wch: 18 }, { wch: 34 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Data_Fasilitator');
+  XLSX.writeFile(wb, 'Data_Fasilitator_PPG.xlsx');
+}
+
+export async function parseFacilitatorXlsx(file) {
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const firstSheet = wb.Sheets[wb.SheetNames[0]];
+  const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+  return rawRows
+    .map((row) => {
+      const getVal = (...keys) => {
+        for (const k of keys) {
+          const foundKey = Object.keys(row).find(
+            (rk) => rk.trim().toLowerCase() === k.toLowerCase()
+          );
+          if (foundKey !== undefined && String(row[foundKey]).trim() !== '') {
+            return String(row[foundKey]).trim();
+          }
+        }
+        return '';
+      };
+
+      const accountNo = getVal('Nomor Akun', 'accountNo', 'account_no', 'No Akun', 'Kode');
+      const fullName = getVal('Nama Lengkap', 'Nama', 'fullName', 'full_name');
+      const nik = getVal('Password Akses', 'Password', 'nik', 'password') || accountNo.toLowerCase();
+      const prodi = getVal('Program Studi', 'Prodi', 'Bidang', 'prodi');
+      const email = getVal('Email Institusi', 'Email', 'email');
+      const statusStr = getVal('Status', 'status').toUpperCase();
+
+      return {
+        accountNo: accountNo.toUpperCase(),
+        fullName,
+        nik,
+        prodi,
+        email,
+        isActive: statusStr !== 'NON-AKTIF' && statusStr !== 'NONAKTIF' && statusStr !== 'FALSE',
+      };
+    })
+    .filter((r) => r.accountNo && r.fullName);
+}
+
+// --- PLOTTING EXCEL TEMPLATE, EXPORT & SMART TRIGGER PARSER ---
+
+const PLOTTING_HEADERS = [
+  'Kode Induksi',
+  'Nama Induksi',
+  'Nomor Akun Peserta',
+  'Nama Peserta',
+  'Kode Fasilitator',
+  'Nama Fasilitator (Opsional)',
+  'Peran Kelas (Opsional)',
+];
+
+/**
+ * Mengunduh Template Excel Plotting yang sudah tertanam trigger sistem:
+ * - Sheet 1 (Plotting_Peserta): terisi Kode & Nama Induksi terpilih serta daftar peserta
+ * - Sheet 2 (Referensi_Sistem): daftar resmi Kode Induksi & Kode/Nama Fasilitator dari sistem
+ */
+export function downloadPlottingTemplateXlsx({
+  selectedInduksi,
+  induksiList = [],
+  facilitators = [],
+  participants = [],
+  existingPlotting = [],
+  ketuaKelasByInduksi = {},
+}) {
+  const fasMap = new Map(facilitators.map((f) => [f.id, f]));
+  const plotMap = new Map(
+    existingPlotting
+      .filter((p) => !selectedInduksi || p.induksiId === selectedInduksi.id)
+      .map((p) => [p.participantId, p.facilitatorId])
+  );
+
+  const targetInduksi = selectedInduksi || induksiList[0];
+  const rows =
+    participants.length > 0
+      ? participants.map((p) => {
+          const fasId = plotMap.get(p.id);
+          const fas = fasId ? fasMap.get(fasId) : null;
+          const isKetua =
+            targetInduksi && ketuaKelasByInduksi?.[targetInduksi.id] === p.id;
+          return {
+            'Kode Induksi': targetInduksi?.code || 'Induksi 1',
+            'Nama Induksi': targetInduksi?.title || '',
+            'Nomor Akun Peserta': p.accountNo,
+            'Nama Peserta': p.fullName,
+            'Kode Fasilitator': fas?.accountNo || facilitators[0]?.accountNo || 'FAS001',
+            'Nama Fasilitator (Opsional)': fas?.fullName || facilitators[0]?.fullName || '',
+            'Peran Kelas (Opsional)': isKetua ? 'Ketua Kelas' : '',
+          };
+        })
+      : [
+          {
+            'Kode Induksi': targetInduksi?.code || 'Induksi 1',
+            'Nama Induksi': targetInduksi?.title || '',
+            'Nomor Akun Peserta': '2026010001',
+            'Nama Peserta': 'Contoh Nama Peserta',
+            'Kode Fasilitator': facilitators[0]?.accountNo || 'FAS001',
+            'Nama Fasilitator (Opsional)': facilitators[0]?.fullName || '',
+            'Peran Kelas (Opsional)': 'Ketua Kelas',
+          },
+        ];
+
+  const wsMain = XLSX.utils.json_to_sheet(rows, { header: PLOTTING_HEADERS });
+  wsMain['!cols'] = [
+    { wch: 16 },
+    { wch: 32 },
+    { wch: 22 },
+    { wch: 28 },
+    { wch: 18 },
+    { wch: 28 },
+    { wch: 22 },
+  ];
+
+  // Sheet 2: Referensi_Sistem (Trigger Kode Induksi & Kode Fasilitator yang aktif di sistem)
+  const maxLen = Math.max(induksiList.length, facilitators.length, 1);
+  const refRows = Array.from({ length: maxLen }, (_, idx) => {
+    const ind = induksiList[idx];
+    const fas = facilitators[idx];
+    return {
+      'Kode Induksi (Trigger)': ind?.code || '',
+      'Nama Induksi': ind?.title || '',
+      'Status Induksi': ind ? (ind.status === 'open' ? 'AKTIF' : 'NON-AKTIF') : '',
+      'Kode Fasilitator (Trigger)': fas?.accountNo || '',
+      'Nama Fasilitator': fas?.fullName || '',
+    };
+  });
+
+  const wsRef = XLSX.utils.json_to_sheet(refRows);
+  wsRef['!cols'] = [
+    { wch: 22 },
+    { wch: 34 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 30 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsMain, 'Plotting_Peserta');
+  XLSX.utils.book_append_sheet(wb, wsRef, 'Referensi_Sistem');
+  const codeSlug = (targetInduksi?.code || 'Semua').replace(/\s+/g, '_');
+  XLSX.writeFile(wb, `Template_Plotting_${codeSlug}.xlsx`);
+}
+
+export function exportPlottingToXlsx({
+  selectedInduksi,
+  plotting = [],
+  users = [],
+  ketuaKelasByInduksi = {},
+}) {
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const scoped = selectedInduksi
+    ? plotting.filter((p) => p.induksiId === selectedInduksi.id)
+    : plotting;
+
+  const rows = scoped.map((p) => {
+    const pes = userMap.get(p.participantId);
+    const fas = userMap.get(p.facilitatorId);
+    const isKetua = ketuaKelasByInduksi?.[p.induksiId] === p.participantId;
+    return {
+      'Kode Induksi': selectedInduksi?.code || p.induksiId,
+      'Nama Induksi': selectedInduksi?.title || '',
+      'Nomor Akun Peserta': pes?.accountNo || '-',
+      'Nama Peserta': pes?.fullName || '-',
+      'Kode Fasilitator': fas?.accountNo || '-',
+      'Nama Fasilitator (Opsional)': fas?.fullName || '-',
+      'Peran Kelas (Opsional)': isKetua ? 'Ketua Kelas' : 'Peserta',
+    };
+  });
+
+  const ws = XLSX.utils.json_to_sheet(rows, { header: PLOTTING_HEADERS });
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 32 },
+    { wch: 22 },
+    { wch: 28 },
+    { wch: 18 },
+    { wch: 28 },
+    { wch: 22 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Data_Plotting');
+  const codeSlug = (selectedInduksi?.code || 'Semua').replace(/\s+/g, '_');
+  XLSX.writeFile(wb, `Data_Plotting_${codeSlug}.xlsx`);
+}
+
+/**
+ * Membaca file Excel plotting dan memvalidasi setiap baris terhadap:
+ * - Trigger Kode/Nama Induksi di sistem
+ * - Trigger Kode/Nama Fasilitator di sistem
+ * - Nomor Akun Peserta di sistem
+ */
+export async function parsePlottingXlsx(
+  file,
+  { induksiList = [], facilitators = [], participants = [], fallbackInduksiId = '' }
+) {
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const sheetName =
+    wb.SheetNames.find((n) => n.toLowerCase().includes('plotting')) || wb.SheetNames[0];
+  const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+
+  return rawRows
+    .map((row, index) => {
+      const getVal = (...keys) => {
+        for (const k of keys) {
+          const foundKey = Object.keys(row).find(
+            (rk) => rk.trim().toLowerCase() === k.toLowerCase()
+          );
+          if (foundKey !== undefined && String(row[foundKey]).trim() !== '') {
+            return String(row[foundKey]).trim();
+          }
+        }
+        return '';
+      };
+
+      const induksiKey = getVal('Kode Induksi', 'Nama Induksi', 'Induksi', 'induksi');
+      const pesertaAcc = getVal(
+        'Nomor Akun Peserta',
+        'Nomor Akun',
+        'No Akun',
+        'accountNo',
+        'account_no'
+      );
+      const fasKey = getVal(
+        'Kode Fasilitator',
+        'Nomor Akun Fasilitator',
+        'Nama Fasilitator (Opsional)',
+        'Nama Fasilitator',
+        'Fasilitator'
+      );
+      const fasNameOptional = getVal('Nama Fasilitator (Opsional)', 'Nama Fasilitator');
+      const roleClass = getVal('Peran Kelas (Opsional)', 'Peran Kelas', 'Peran').toLowerCase();
+
+      // Match Induksi trigger
+      let matchedInduksi = null;
+      if (induksiKey) {
+        const lk = induksiKey.toLowerCase();
+        matchedInduksi = induksiList.find(
+          (i) => i.code.toLowerCase() === lk || i.title.toLowerCase() === lk
+        );
+      } else if (fallbackInduksiId) {
+        matchedInduksi = induksiList.find((i) => i.id === fallbackInduksiId) || null;
+      }
+
+      // Match Peserta
+      const matchedPeserta = pesertaAcc
+        ? participants.find((p) => p.accountNo.toUpperCase() === pesertaAcc.toUpperCase())
+        : null;
+
+      // Match Fasilitator (by Kode/accountNo first, then by Nama Fasilitator)
+      let matchedFas = null;
+      const fasLookup = fasKey || fasNameOptional;
+      if (fasLookup) {
+        const fl = fasLookup.toLowerCase();
+        matchedFas = facilitators.find(
+          (f) => f.accountNo.toLowerCase() === fl || f.fullName.toLowerCase() === fl
+        );
+      }
+
+      const errors = [];
+      if (!matchedInduksi) errors.push(`Induksi "${induksiKey || '-'}" tidak ditemukan`);
+      if (!matchedPeserta) errors.push(`Peserta "${pesertaAcc || '-'}" tidak ditemukan`);
+      if (!matchedFas)
+        errors.push(`Fasilitator "${fasLookup || '-'}" belum dibuat di menu Akun Fasilitator`);
+
+      return {
+        rowNumber: index + 2,
+        induksiKey: induksiKey || matchedInduksi?.code || '-',
+        pesertaAcc,
+        fasKey: fasLookup || '-',
+        isKetuaKelas: roleClass.includes('ketua'),
+        matchedInduksi,
+        matchedPeserta,
+        matchedFas,
+        valid: errors.length === 0,
+        errorText: errors.join('; '),
+      };
+    })
+    .filter((r) => r.pesertaAcc || r.fasKey !== '-');
+}
+
+// --- EXPORT ABSENSI (MONITOR & MATRIKS PER PERTEMUAN) ---
+
+export function exportAttendanceMonitorXlsx(rows = []) {
+  const dataRows = rows.map((r) => ({
+    'Nomor Akun': r.peserta?.accountNo || '-',
+    'Nama Peserta': r.peserta?.fullName || '-',
+    'Sesi Induksi': r.induksi?.code || '-',
+    Fasilitator: r.fasilitator?.fullName || '-',
+    Mode: r.induksi?.attendanceMode === 'gps' ? 'Mandiri GPS' : 'Oleh Fasilitator',
+    Status: (r.status || 'belum').toUpperCase(),
+    'Jarak GPS (m)': r.att?.distanceM ?? '-',
+    'Waktu (WIB)': r.att?.recordedAt || '-',
+    Catatan: r.att?.note || '-',
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(dataRows);
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 14 },
+    { wch: 28 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 24 },
+    { wch: 28 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Monitor_Absensi');
+  XLSX.writeFile(wb, 'Monitor_Absensi_Induksi.xlsx');
+}
+
+export function exportAttendanceMatrixXlsx({ pesertaRows = [], induksiList = [] }) {
+  const dataRows = pesertaRows.map((row) => {
+    const obj = {
+      'Nomor Akun': row.peserta.accountNo,
+      'Nama Peserta': row.peserta.fullName,
+      'Program Studi': row.peserta.prodi || '-',
+    };
+    induksiList.forEach((ind) => {
+      const cell = row.byInduksi[ind.id];
+      obj[ind.code] = cell ? cell.label : 'Tidak Diplotting';
+    });
+    obj['Total Hadir'] = `${row.hadirCount} / ${row.plottedCount}`;
+    obj['Persentase (%)'] = `${row.percent}%`;
+    return obj;
+  });
+
+  const ws = XLSX.utils.json_to_sheet(dataRows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Absensi_Per_Pertemuan');
+  XLSX.writeFile(wb, 'Data_Absensi_Lengkap_Per_Pertemuan.xlsx');
+}

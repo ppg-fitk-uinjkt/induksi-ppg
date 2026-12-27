@@ -1,0 +1,644 @@
+import React, { useState } from 'react';
+import {
+  Plus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  Save,
+  FileText,
+  Eye,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext.jsx';
+import { FIELD_TYPES } from '../../data/seedData.js';
+import { Card } from '../../components/ui/Card.jsx';
+import { Badge } from '../../components/ui/Badge.jsx';
+import { Button } from '../../components/ui/Button.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
+import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
+
+const inputCls =
+  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
+
+function createEmptyField(type = 'short_text') {
+  const needsOptions = ['radio', 'checkbox', 'select'].includes(type);
+  return {
+    id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    type,
+    label: 'Pertanyaan Baru',
+    description: '',
+    placeholder: '',
+    required: false,
+    options: needsOptions ? ['Opsi 1', 'Opsi 2'] : undefined,
+    accept: type === 'file_upload' ? '.pdf,.docx,.jpg,.png' : undefined,
+    maxSizeMb: type === 'file_upload' ? 5 : undefined,
+    unit: type === 'number' ? '' : undefined,
+    scaleMin: type === 'scale' ? 1 : undefined,
+    scaleMax: type === 'scale' ? 5 : undefined,
+    scaleLeftLabel: type === 'scale' ? 'Kurang' : undefined,
+    scaleRightLabel: type === 'scale' ? 'Sangat Baik' : undefined,
+  };
+}
+
+export function AssignmentBuilder() {
+  const { data, saveAssignment, deleteAssignment, pushToast } = useApp();
+  const [filterInduksiId, setFilterInduksiId] = useState('all');
+  const [selectedId, setSelectedId] = useState(data.assignments[0]?.id || null);
+  const [draft, setDraft] = useState(() =>
+    data.assignments[0] ? JSON.parse(JSON.stringify(data.assignments[0])) : null
+  );
+  const [previewValues, setPreviewValues] = useState({});
+  const [previewFiles, setPreviewFiles] = useState([]);
+  const [popupPreviewOpen, setPopupPreviewOpen] = useState(false);
+
+  const visibleAssignments =
+    filterInduksiId === 'all'
+      ? data.assignments
+      : data.assignments.filter((a) => a.induksiId === filterInduksiId);
+
+  const loadAssignment = (asg) => {
+    setSelectedId(asg.id);
+    setDraft(JSON.parse(JSON.stringify(asg)));
+  };
+
+  const handleCreateNew = (templateAsg = null) => {
+    if (data.induksiList.length === 0) return;
+    const targetInduksiId =
+      filterInduksiId !== 'all' ? filterInduksiId : data.induksiList[0].id;
+    const newAsg = templateAsg
+      ? {
+          ...JSON.parse(JSON.stringify(templateAsg)),
+          id: `asg-${Date.now()}`,
+          induksiId: targetInduksiId,
+          code: `TGS${data.assignments.length + 1}`,
+          title: `${templateAsg.title} (Salinan)`,
+        }
+      : {
+          id: `asg-${Date.now()}`,
+          induksiId: targetInduksiId,
+          code: `TGS${data.assignments.length + 1}`,
+          title: 'Penugasan Baru',
+          description: 'Silakan lengkapi seluruh pertanyaan di bawah ini dengan benar.',
+          dueAt: '2027-01-10T23:59',
+          maxScore: 100,
+          maxEdits: 1,
+          allowRevision: true,
+          status: 'published',
+          fields: [createEmptyField('short_text'), createEmptyField('file_upload')],
+        };
+    setSelectedId(newAsg.id);
+    setDraft(newAsg);
+    if (templateAsg) {
+      pushToast(`Struktur form disalin dari "${templateAsg.title}".`, 'info');
+    }
+  };
+
+  const updateField = (idx, patch) => {
+    setDraft((prev) => {
+      const next = [...prev.fields];
+      next[idx] = { ...next[idx], ...patch };
+      return { ...prev, fields: next };
+    });
+  };
+
+  const handleTypeChange = (idx, nextType) => {
+    const current = draft.fields[idx];
+    const base = createEmptyField(nextType);
+    updateField(idx, {
+      ...base,
+      id: current.id,
+      label: current.label,
+      description: current.description,
+      required: current.required,
+    });
+  };
+
+  const moveField = (idx, dir) => {
+    setDraft((prev) => {
+      const next = [...prev.fields];
+      const target = idx + dir;
+      if (target < 0 || target >= next.length) return prev;
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return { ...prev, fields: next };
+    });
+  };
+
+  const duplicateField = (idx) => {
+    setDraft((prev) => {
+      const clone = {
+        ...JSON.parse(JSON.stringify(prev.fields[idx])),
+        id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      };
+      const next = [...prev.fields];
+      next.splice(idx + 1, 0, clone);
+      return { ...prev, fields: next };
+    });
+  };
+
+  const removeField = (idx) => {
+    setDraft((prev) => ({
+      ...prev,
+      fields: prev.fields.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleSave = () => {
+    if (!draft) return;
+    saveAssignment(draft);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Form Builder Penugasan + Mirror Preview
+          </h2>
+          <p className="text-sm text-slate-500">
+            Setiap sesi Induksi bisa punya form tugas berbeda, atau menyalin dari template tugas yang sudah ada.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {data.induksiList.length > 0 ? (
+            <select
+              value={filterInduksiId}
+              onChange={(e) => setFilterInduksiId(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"
+            >
+              <option value="all">Semua Sesi Induksi</option>
+              {data.induksiList.map((ind) => (
+                <option key={ind.id} value={ind.id}>
+                  {ind.code}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {data.assignments.length > 0 ? (
+            <select
+              value=""
+              disabled={data.induksiList.length === 0}
+              onChange={(e) => {
+                const src = data.assignments.find((a) => a.id === e.target.value);
+                if (src) handleCreateNew(src);
+              }}
+              className="h-10 rounded-xl border border-brand-200 bg-brand-50 px-3 text-xs font-bold text-brand-800"
+            >
+              <option value="">Ikuti / Salin Template Tugas...</option>
+              {data.assignments.map((a) => (
+                <option key={a.id} value={a.id}>
+                  Salin dari {a.code} — {a.title}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <Button icon={Plus} disabled={data.induksiList.length === 0} onClick={() => handleCreateNew(null)}>
+            Tugas Baru
+          </Button>
+        </div>
+      </div>
+
+      {data.induksiList.length === 0 ? (
+        <Card className="p-8 text-center space-y-1.5 border-dashed">
+          <p className="text-sm font-bold text-slate-800">Buat sesi Induksi terlebih dahulu</p>
+          <p className="text-xs text-slate-500">
+            Penugasan harus ditautkan ke sebuah sesi Induksi. Silakan buka menu Sesi &amp; Aktif/Non-aktif terlebih dahulu.
+          </p>
+        </Card>
+      ) : null}
+
+      {/* Horizontal Assignment Picker Pills */}
+      {visibleAssignments.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {visibleAssignments.map((asg) => {
+            const induksi = data.induksiList.find((i) => i.id === asg.induksiId);
+            const active = selectedId === asg.id;
+            return (
+              <button
+                key={asg.id}
+                type="button"
+                onClick={() => loadAssignment(asg)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+                  active
+                    ? 'bg-brand-600 text-white border-brand-600 shadow-card'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-brand-300'
+                }`}
+              >
+                <span className="opacity-75">{induksi?.code || '-'}</span>
+                <span>•</span>
+                <span>{asg.code}</span>
+                <span className={active ? 'text-white/85 font-medium' : 'text-slate-400 font-medium'}>
+                  {asg.title}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {draft ? (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* LEFT: Form Editor (7 cols) */}
+          <div className="xl:col-span-7 space-y-4">
+            <Card className="space-y-3" padding="p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                  Editor Form Penugasan
+                </p>
+                <div className="flex items-center gap-2">
+                  {data.assignments.some((a) => a.id === draft.id) ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={Trash2}
+                      className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                      onClick={() => {
+                        deleteAssignment(draft.id);
+                        setDraft(null);
+                        setSelectedId(null);
+                      }}
+                    >
+                      Hapus
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={Eye}
+                    onClick={() => setPopupPreviewOpen(true)}
+                  >
+                    Pop-Up Preview
+                  </Button>
+                  <Button size="sm" icon={Save} onClick={handleSave}>
+                    Simpan &amp; Publikasikan
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">Kode</label>
+                  <input
+                    type="text"
+                    value={draft.code}
+                    onChange={(e) => setDraft({ ...draft, code: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Judul Penugasan
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.title}
+                    onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-500 uppercase">
+                  Petunjuk / Deskripsi
+                </label>
+                <textarea
+                  rows={2}
+                  value={draft.description}
+                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Sesi Induksi
+                  </label>
+                  <select
+                    value={draft.induksiId}
+                    onChange={(e) => setDraft({ ...draft, induksiId: e.target.value })}
+                    className={inputCls}
+                  >
+                    {data.induksiList.map((ind) => (
+                      <option key={ind.id} value={ind.id}>
+                        {ind.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Tutup Otomatis (WIB)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={draft.dueAt}
+                    onChange={(e) => setDraft({ ...draft, dueAt: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Batas Edit Jawaban
+                  </label>
+                  <select
+                    value={draft.maxEdits ?? 1}
+                    onChange={(e) => setDraft({ ...draft, maxEdits: Number(e.target.value) })}
+                    className={inputCls}
+                  >
+                    <option value={0}>0x (Kirim 1x, tidak bisa edit)</option>
+                    <option value={1}>Maks. 1x Edit setelah kirim</option>
+                    <option value={2}>Maks. 2x Edit setelah kirim</option>
+                    <option value={3}>Maks. 3x Edit setelah kirim</option>
+                    <option value={-1}>Tanpa Batas (Selama belum tutup)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Skor Maksimal
+                  </label>
+                  <input
+                    type="number"
+                    value={draft.maxScore}
+                    onChange={(e) => setDraft({ ...draft, maxScore: Number(e.target.value) })}
+                    className={`${inputCls} tabular-nums`}
+                  />
+                </div>
+              </div>
+            </Card>
+
+            <div className="space-y-3">
+              {draft.fields.map((field, idx) => (
+                <Card key={field.id} padding="p-4" className="space-y-3 border-l-4 border-l-brand-600">
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="flex-1 space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase">
+                        Pertanyaan #{idx + 1}
+                      </label>
+                      <input
+                        type="text"
+                        value={field.label}
+                        onChange={(e) => updateField(idx, { label: e.target.value })}
+                        className={`${inputCls} font-semibold`}
+                      />
+                    </div>
+                    <div className="sm:w-44 space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase">
+                        Tipe Input
+                      </label>
+                      <select
+                        value={field.type}
+                        onChange={(e) => handleTypeChange(idx, e.target.value)}
+                        className={inputCls}
+                      >
+                        {FIELD_TYPES.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    placeholder="Petunjuk bantuan (opsional)"
+                    value={field.description || ''}
+                    onChange={(e) => updateField(idx, { description: e.target.value })}
+                    className={`${inputCls} text-xs bg-slate-50`}
+                  />
+
+                  {['radio', 'checkbox', 'select'].includes(field.type) ? (
+                    <div className="space-y-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3">
+                      <p className="text-[10px] font-bold text-slate-500 uppercase">Opsi Pilihan</p>
+                      {(field.options || []).map((opt, oIdx) => (
+                        <div key={oIdx} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={(e) => {
+                              const nextOpts = [...(field.options || [])];
+                              nextOpts[oIdx] = e.target.value;
+                              updateField(idx, { options: nextOpts });
+                            }}
+                            className={`${inputCls} py-1.5 text-xs`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateField(idx, {
+                                options: (field.options || []).filter((_, i) => i !== oIdx),
+                              })
+                            }
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        icon={Plus}
+                        onClick={() =>
+                          updateField(idx, {
+                            options: [...(field.options || []), `Opsi ${(field.options?.length || 0) + 1}`],
+                          })
+                        }
+                      >
+                        Tambah Opsi
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {field.type === 'file_upload' ? (
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-brand-50/50 border border-brand-100 p-3">
+                      <input
+                        type="text"
+                        value={field.accept || ''}
+                        onChange={(e) => updateField(idx, { accept: e.target.value })}
+                        placeholder=".pdf,.docx"
+                        className={`${inputCls} py-1.5 text-xs`}
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={25}
+                        value={field.maxSizeMb || 5}
+                        onChange={(e) => updateField(idx, { maxSizeMb: Number(e.target.value) })}
+                        className={`${inputCls} py-1.5 text-xs tabular-nums`}
+                      />
+                    </div>
+                  ) : null}
+
+                  {field.type === 'number' ? (
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3">
+                      <input
+                        type="number"
+                        placeholder="Min"
+                        value={field.min ?? ''}
+                        onChange={(e) => updateField(idx, { min: e.target.value })}
+                        className={`${inputCls} py-1.5 text-xs`}
+                      />
+                      <input
+                        type="number"
+                        placeholder="Max"
+                        value={field.max ?? ''}
+                        onChange={(e) => updateField(idx, { max: e.target.value })}
+                        className={`${inputCls} py-1.5 text-xs`}
+                      />
+                      <input
+                        type="text"
+                        placeholder="Satuan"
+                        value={field.unit || ''}
+                        onChange={(e) => updateField(idx, { unit: e.target.value })}
+                        className={`${inputCls} py-1.5 text-xs`}
+                      />
+                    </div>
+                  ) : null}
+
+                  {field.type === 'paragraph' ? (
+                    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 border border-slate-200/70 p-2.5 text-xs">
+                      <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(field.noEnter)}
+                          onChange={(e) => updateField(idx, { noEnter: e.target.checked })}
+                          className="accent-brand-600 w-4 h-4 rounded"
+                        />
+                        Nonaktifkan Enter (Rapi 1 Baris di Excel)
+                      </label>
+                      <input
+                        type="number"
+                        min={50}
+                        max={10000}
+                        placeholder="Maks. karakter"
+                        value={field.maxChars ?? ''}
+                        onChange={(e) =>
+                          updateField(idx, {
+                            maxChars: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className="w-36 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs tabular-nums"
+                      />
+                    </div>
+                  ) : null}
+
+                  {field.type === 'studi_kasus' ? (
+                    <div className="p-3 rounded-xl bg-brand-50/60 border border-brand-200 text-xs text-brand-900">
+                      Tipe <strong>Studi Kasus</strong> otomatis mengambil Paket Soal &amp; Timer yang diatur Fasilitator dengan 4 kotak jawaban anti-Enter (Permasalahan, Upaya/Solusi, Hasil, Refleksi).
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(field.required)}
+                        onChange={(e) => updateField(idx, { required: e.target.checked })}
+                        className="accent-brand-600 w-4 h-4 rounded"
+                      />
+                      Wajib diisi
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => moveField(idx, -1)}
+                        disabled={idx === 0}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveField(idx, 1)}
+                        disabled={idx === draft.fields.length - 1}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateField(idx)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeField(idx)}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </Card>
+              ))}
+
+              <Button
+                variant="secondary"
+                className="w-full border-dashed border-2"
+                icon={Plus}
+                onClick={() =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    fields: [...prev.fields, createEmptyField('short_text')],
+                  }))
+                }
+              >
+                Tambah Pertanyaan / Field Baru
+              </Button>
+            </div>
+          </div>
+
+          {/* RIGHT: ALWAYS-VISIBLE LIVE MIRROR PREVIEW (5 cols, sticky!) */}
+          <div className="xl:col-span-5 xl:sticky xl:top-20">
+            <Card className="space-y-4 bg-slate-50/70 border-brand-200/80 max-h-[calc(100vh-7rem)] overflow-y-auto">
+              <div className="border-b border-slate-200 pb-3 space-y-1.5">
+                <Badge tone="brand" icon={Eye}>
+                  Mirror Preview Real-Time (Tampilan Pengisi)
+                </Badge>
+                <h3 className="text-lg font-extrabold text-slate-900 pt-1">
+                  {draft.title || 'Judul Penugasan'}
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">{draft.description}</p>
+              </div>
+              <DynamicFormRenderer
+                fields={draft.fields}
+                values={previewValues}
+                files={previewFiles}
+                onChange={setPreviewValues}
+                onFilesChange={setPreviewFiles}
+              />
+            </Card>
+          </div>
+        </div>
+      ) : (
+        <Card className="text-center py-14">
+          <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+          <p className="text-sm font-bold text-slate-700">Pilih atau buat penugasan baru</p>
+        </Card>
+      )}
+
+      {/* Modal Pop-Up Preview Tugas */}
+      <Modal
+        open={popupPreviewOpen && Boolean(draft)}
+        onClose={() => setPopupPreviewOpen(false)}
+        title={draft ? `Pop-Up Preview: ${draft.code} — ${draft.title}` : ''}
+        description={draft?.description}
+        size="xl"
+      >
+        {draft ? (
+          <DynamicFormRenderer
+            fields={draft.fields}
+            values={previewValues}
+            files={previewFiles}
+            onChange={setPreviewValues}
+            onFilesChange={setPreviewFiles}
+          />
+        ) : null}
+      </Modal>
+    </div>
+  );
+}

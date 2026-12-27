@@ -1,0 +1,452 @@
+import React from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { getInduksiScheduleParts } from '../../utils/templateParser.js';
+
+/**
+ * Tampilan resmi Berita Acara Pelaksanaan Kegiatan Induksi (LPTK UIN Syarif Hidayatullah Jakarta)
+ * Mendukung seluruh tag {{...}} resmi, tabel {{Data Presensi}}, tabel {{Data Tugas}} 1/2 tahap,
+ * tanda tangan Behind Text custom size, serta {{QR Code}} keabsahan dokumen.
+ */
+export function BeritaAcaraDocument({
+  template,
+  beritaAcara,
+  verificationBaseUrl = '',
+  onOpenVerification,
+}) {
+  if (!template || !beritaAcara) return null;
+  const snap = beritaAcara.autoSnapshot || {};
+  const manual = beritaAcara.manualValues || {};
+  const sched = getInduksiScheduleParts(snap.startAt);
+
+  // Cari nilai manual berdasarkan tagKey atau fallback id
+  const findManualByTag = (tagKey, fallbackId) => {
+    const field = (template.extraFields || []).find(
+      (f) => f.tagKey?.toLowerCase() === tagKey.toLowerCase()
+    );
+    if (field && manual[field.id] !== undefined) return manual[field.id];
+    if (fallbackId && manual[fallbackId] !== undefined) return manual[fallbackId];
+    return '-';
+  };
+
+  const catatanKhusus =
+    findManualByTag('Catatan Khusus', 'ba-f-catatan') || '-';
+  const rekomendasi =
+    findManualByTag('Rekomendasi Tindak Lanjut', 'ba-f-rekomendasi') || '-';
+  const nipFasilitator =
+    snap.nipFasilitator || findManualByTag('NIP Fasilitator', 'ba-f-nip') || '-';
+
+  const sigCfg = {
+    widthPx: 160,
+    heightPx: 72,
+    boxWidthPx: 260,
+    boxHeightPx: 124,
+    behindText: true,
+    opacity: 92,
+    offsetY: 4,
+    ...(template.signatureConfig || {}),
+    ...(beritaAcara.signatureConfig || {}),
+  };
+  const sigImg = beritaAcara.facilitatorSignature || '';
+
+  const taskRows = snap.taskRows || [];
+  const rekapAssignments = snap.rekapAssignments || [];
+  const rekapRows = snap.rekapRows || [];
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const baseVerify = verificationBaseUrl?.trim()
+    ? `${verificationBaseUrl.replace(/\/$/, '')}${
+        verificationBaseUrl.includes('?') ? '&' : '?verify='
+      }`
+    : `${origin}/?verify=`;
+  const qrTargetUrl = `${baseVerify}${encodeURIComponent(beritaAcara.docNumber || '')}`;
+
+  return (
+    <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-slate-900 space-y-5">
+      {/* Kop Surat */}
+      <div className="text-center border-b-2 border-slate-900 pb-4 space-y-0.5">
+        <p className="text-xs sm:text-sm font-bold tracking-wider uppercase text-slate-800">
+          {template.headerInstansi}
+        </p>
+        <p className="text-xs font-bold tracking-wide uppercase text-slate-700">
+          {template.headerFakultas}
+        </p>
+        <h2 className="text-sm sm:text-base font-extrabold tracking-tight pt-3 uppercase">
+          {template.title}
+        </h2>
+        <p className="text-xs font-semibold text-slate-700 tabular-nums pt-1">
+          Nomor : {beritaAcara.docNumber}
+        </p>
+      </div>
+
+      {/* Paragraf Pembuka dengan {{Hari}}, {{Tanggal}}, {{Bulan}}, {{Tahun}}, {{Bidang Studi}} dari jadwal Admin */}
+      <p className="text-xs sm:text-sm leading-relaxed text-slate-800">
+        Pada hari <strong>{sched.hari}</strong> tanggal <strong>{sched.tanggal}</strong> Bulan{' '}
+        <strong>{sched.bulan}</strong> Tahun <strong>{sched.tahun}</strong> telah diselenggarakan
+        Induksi UKMPPG pada mahasiswa Pendidikan Profesi Guru Batch 1 Tahun 2026{' '}
+        <strong>{snap.bidangStudi || '-'}</strong> dengan rincian kehadiran, capaian penugasan, dan
+        dokumentasi terlampir di bawah ini:
+      </p>
+
+      {/* Tabel Detail Kegiatan */}
+      <div className="rounded-xl border border-slate-200 overflow-hidden">
+        <table className="w-full text-xs sm:text-sm">
+          <tbody className="divide-y divide-slate-200">
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold w-48 text-slate-700">Kegiatan</td>
+              <td className="px-3.5 py-2 font-semibold text-slate-900">
+                {snap.induksiCode} — {snap.induksiTitle}
+              </td>
+            </tr>
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
+                Hari, Tanggal
+              </td>
+              <td className="px-3.5 py-2 text-slate-900">{sched.hariTanggal}</td>
+            </tr>
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">Fasilitator</td>
+              <td className="px-3.5 py-2 text-slate-900 font-medium">{snap.facilitatorName}</td>
+            </tr>
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
+                Link Folder Tugas
+              </td>
+              <td className="px-3.5 py-2 text-brand-700 break-all text-xs">
+                {snap.taskFolderUrl ? (
+                  <a href={snap.taskFolderUrl} target="_blank" rel="noreferrer" className="underline">
+                    {snap.taskFolderUrl}
+                  </a>
+                ) : (
+                  '-'
+                )}
+              </td>
+            </tr>
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">Link Rekaman</td>
+              <td className="px-3.5 py-2 text-sky-700 break-all text-xs">
+                {snap.recordingFolderUrl ? (
+                  <a
+                    href={snap.recordingFolderUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    {snap.recordingFolderUrl}
+                  </a>
+                ) : (
+                  '-'
+                )}
+              </td>
+            </tr>
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
+                Kendala / Catatan Khusus
+              </td>
+              <td className="px-3.5 py-2 text-slate-900 whitespace-pre-line">{catatanKhusus}</td>
+            </tr>
+            <tr>
+              <td className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
+                Rekomendasi Tindak Lanjut
+              </td>
+              <td className="px-3.5 py-2 text-slate-900 whitespace-pre-line">{rekomendasi}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* {{Data Presensi}}: No | Nomor Akun | NIM | Nama Lengkap | Keterangan */}
+      <div className="space-y-1.5">
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Data Presensi</p>
+        <div className="rounded-xl border border-slate-300 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-100 text-slate-800 border-b border-slate-300">
+              <tr>
+                <th className="px-2.5 py-2 text-center font-bold border-r border-slate-200 w-10">
+                  No
+                </th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">
+                  Nomor Akun
+                </th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">NIM</th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">
+                  Nama Lengkap
+                </th>
+                <th className="px-3 py-2 text-left font-bold">Keterangan</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {(snap.pesertaRows || []).length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-3 py-3 text-center text-slate-400 italic">
+                    Belum ada peserta diplotting pada sesi ini.
+                  </td>
+                </tr>
+              ) : (
+                snap.pesertaRows.map((row, idx) => (
+                  <tr key={`${row.accountNo}-${idx}`}>
+                    <td className="px-2.5 py-1.5 text-center tabular-nums border-r border-slate-200">
+                      {idx + 1}
+                    </td>
+                    <td className="px-3 py-1.5 tabular-nums font-medium border-r border-slate-200">
+                      {row.accountNo}
+                    </td>
+                    <td className="px-3 py-1.5 tabular-nums border-r border-slate-200">
+                      {row.nim || row.accountNo}
+                    </td>
+                    <td className="px-3 py-1.5 font-medium text-slate-900 border-r border-slate-200">
+                      {row.fullName}
+                    </td>
+                    <td className="px-3 py-1.5 text-slate-800">{row.status}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* {{Data Tugas}}: No | Nomor Akun | NIM | Nama Lengkap | Bidang Studi | Status | Nilai Akhir */}
+      <div className="space-y-1.5">
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Data Tugas</p>
+        <div className="rounded-xl border border-slate-300 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-100 text-slate-800 border-b border-slate-300">
+              <tr>
+                <th className="px-2.5 py-2 text-center font-bold border-r border-slate-200 w-10">
+                  No
+                </th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">
+                  Nomor Akun
+                </th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">NIM</th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">
+                  Nama Lengkap
+                </th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">
+                  Bidang Studi
+                </th>
+                <th className="px-3 py-2 text-left font-bold border-r border-slate-200">Status</th>
+                <th className="px-3 py-2 text-center font-bold">Nilai Akhir</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {taskRows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-3 py-3 text-center text-slate-400 italic">
+                    Belum ada data tugas.
+                  </td>
+                </tr>
+              ) : (
+                taskRows.map((row, idx) => (
+                  <tr key={`${row.accountNo}-${idx}`}>
+                    <td className="px-2.5 py-1.5 text-center tabular-nums border-r border-slate-200">
+                      {idx + 1}
+                    </td>
+                    <td className="px-3 py-1.5 tabular-nums font-medium border-r border-slate-200">
+                      {row.accountNo}
+                    </td>
+                    <td className="px-3 py-1.5 tabular-nums border-r border-slate-200">
+                      {row.nim || row.accountNo}
+                    </td>
+                    <td className="px-3 py-1.5 font-medium text-slate-900 border-r border-slate-200">
+                      {row.fullName}
+                    </td>
+                    <td className="px-3 py-1.5 text-slate-700 border-r border-slate-200">
+                      {row.bidangStudi || '-'}
+                    </td>
+                    <td className="px-3 py-1.5 text-slate-700 border-r border-slate-200">
+                      {row.statusLabel || '-'}
+                    </td>
+                    <td className="px-3 py-1.5 text-center font-extrabold tabular-nums text-slate-900">
+                      {row.nilaiAkhir ?? '-'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* {{Rekapitulasi Nilai}}: No | Nomor Akun | NIM | Nama Lengkap | Bidang Studi | Nilai Tugas & Keterangan | Hasil Akhir */}
+      {rekapAssignments.length > 0 ? (
+        <div className="space-y-1.5 pt-2 border-t border-dashed border-slate-300">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            Lembar Rekapitulasi Nilai
+          </p>
+          <div className="rounded-xl border border-slate-300 overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <thead className="bg-slate-100 text-slate-800 border-b border-slate-300">
+                <tr>
+                  <th rowSpan={2} className="px-2 py-2 text-center font-bold border-r border-slate-200 w-9">
+                    No
+                  </th>
+                  <th rowSpan={2} className="px-2.5 py-2 text-left font-bold border-r border-slate-200">
+                    Nomor Akun
+                  </th>
+                  <th rowSpan={2} className="px-2.5 py-2 text-left font-bold border-r border-slate-200">
+                    NIM
+                  </th>
+                  <th rowSpan={2} className="px-2.5 py-2 text-left font-bold border-r border-slate-200">
+                    Nama Lengkap
+                  </th>
+                  <th rowSpan={2} className="px-2.5 py-2 text-left font-bold border-r border-slate-200">
+                    Bidang Studi
+                  </th>
+                  {rekapAssignments.map((asg) => (
+                    <th
+                      key={asg.id}
+                      colSpan={2}
+                      className="px-2.5 py-1.5 text-center font-bold border-b border-r border-slate-200"
+                    >
+                      {asg.title}
+                    </th>
+                  ))}
+                  <th rowSpan={2} className="px-2.5 py-2 text-center font-bold">
+                    Hasil Akhir
+                  </th>
+                </tr>
+                <tr>
+                  {rekapAssignments.map((asg) => (
+                    <React.Fragment key={`${asg.id}-sub`}>
+                      <th className="px-2 py-1 text-center font-bold border-r border-slate-200 w-14">
+                        Nilai
+                      </th>
+                      <th className="px-2.5 py-1 text-left font-bold border-r border-slate-200">
+                        Keterangan
+                      </th>
+                    </React.Fragment>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {rekapRows.map((row, idx) => (
+                  <tr key={`${row.accountNo}-rekap-${idx}`}>
+                    <td className="px-2 py-1.5 text-center tabular-nums border-r border-slate-200">
+                      {idx + 1}
+                    </td>
+                    <td className="px-2.5 py-1.5 tabular-nums font-medium border-r border-slate-200">
+                      {row.accountNo}
+                    </td>
+                    <td className="px-2.5 py-1.5 tabular-nums border-r border-slate-200">
+                      {row.nim || row.accountNo}
+                    </td>
+                    <td className="px-2.5 py-1.5 font-medium text-slate-900 border-r border-slate-200">
+                      {row.fullName}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200">
+                      {row.bidangStudi || '-'}
+                    </td>
+                    {rekapAssignments.map((asg) => {
+                      const cell = row.byAssignment?.[asg.id] || {};
+                      return (
+                        <React.Fragment key={`${row.accountNo}-${asg.id}`}>
+                          <td className="px-2 py-1.5 text-center font-bold tabular-nums border-r border-slate-200">
+                            {cell.score ?? '-'}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200">
+                            {cell.feedback || '-'}
+                          </td>
+                        </React.Fragment>
+                      );
+                    })}
+                    <td className="px-2.5 py-1.5 text-center font-extrabold tabular-nums text-brand-700">
+                      {row.hasilAkhir ?? '-'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Penutup */}
+      <p className="text-xs sm:text-sm leading-relaxed text-slate-800">{template.closingText}</p>
+
+      {/* Footer: QR Code Keabsahan Dokumen + Kotak TTD Fasilitator (Behind Text) */}
+      <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
+        {/* {{QR Code}} */}
+        <div className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60">
+          <div className="bg-white p-1.5 rounded-lg border border-slate-200">
+            <QRCodeSVG value={qrTargetUrl} size={74} level="M" />
+          </div>
+          <div className="space-y-1 max-w-[180px]">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-700">
+              Verifikasi Keabsahan
+            </p>
+            <p className="text-[10px] text-slate-500 leading-snug">
+              Pindai QR Code untuk memeriksa keaslian Berita Acara ini.
+            </p>
+            {onOpenVerification ? (
+              <button
+                type="button"
+                onClick={() => onOpenVerification(beritaAcara.docNumber)}
+                className="text-[10px] font-bold text-brand-700 hover:underline no-print"
+              >
+                Buka Laman Keabsahan ↗
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Blok Tanda Tangan Fasilitator dengan Custom Size & Behind Text */}
+        <div
+          className="rounded-xl border border-slate-300 bg-white overflow-hidden self-end"
+          style={{ width: `min(100%, ${sigCfg.boxWidthPx}px)` }}
+        >
+          <div className="bg-slate-50 border-b border-slate-200 px-3 py-1 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              Fasilitator
+            </p>
+          </div>
+          <div
+            className="relative px-4 py-3 flex flex-col items-center justify-between text-center overflow-hidden"
+            style={{ minHeight: `${sigCfg.boxHeightPx}px` }}
+          >
+            {sigImg ? (
+              <img
+                src={sigImg}
+                alt="Tanda Tangan Fasilitator"
+                className={
+                  sigCfg.behindText
+                    ? 'absolute left-1/2 -translate-x-1/2 z-0 pointer-events-none select-none object-contain mix-blend-multiply'
+                    : 'relative z-10 object-contain my-1 mix-blend-multiply'
+                }
+                style={{
+                  width: `${sigCfg.widthPx}px`,
+                  height: `${sigCfg.heightPx}px`,
+                  opacity: (sigCfg.opacity ?? 92) / 100,
+                  ...(sigCfg.behindText ? { top: `${sigCfg.offsetY ?? 4}px` } : {}),
+                }}
+              />
+            ) : (
+              <div
+                className={
+                  sigCfg.behindText
+                    ? 'absolute inset-x-4 top-3 z-0 flex items-center justify-center border border-dashed border-slate-200 rounded-lg pointer-events-none'
+                    : 'relative z-10 flex items-center justify-center border border-dashed border-slate-200 rounded-lg my-1'
+                }
+                style={{ height: `${Math.min(sigCfg.heightPx, 90)}px` }}
+              >
+                <span className="text-[10px] font-mono text-slate-300">TTD Fasilitator</span>
+              </div>
+            )}
+
+            <p className="relative z-10 text-[10px] text-slate-500">
+              Jakarta, {sched.tanggal} {sched.bulan} {sched.tahun}
+            </p>
+            <div className="relative z-10 pt-10">
+              <p className="text-xs font-bold text-slate-900 underline underline-offset-4">
+                {snap.facilitatorName || snap.reporterName || 'Nama Fasilitator'}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-600 mt-0.5 tabular-nums">
+                NIP. {nipFasilitator}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

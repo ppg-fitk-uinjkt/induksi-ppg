@@ -1,0 +1,476 @@
+import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Menu,
+  X,
+  LogOut,
+  RotateCcw,
+  ShieldCheck,
+  GraduationCap,
+  Users,
+  Search,
+  Bell,
+  ChevronDown,
+  Eye,
+  ArrowLeft,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext.jsx';
+import { getInitials } from '../../utils/geo.js';
+
+const ROLE_META = {
+  admin: { label: 'Admin', icon: ShieldCheck, badge: 'bg-brand-700 text-white' },
+  fasilitator: { label: 'Fasilitator', icon: Users, badge: 'bg-sky-700 text-white' },
+  peserta: { label: 'Peserta', icon: GraduationCap, badge: 'bg-brand-600 text-white' },
+};
+
+export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubtitle, children }) {
+  const {
+    data,
+    currentUser,
+    isReadOnlyInspect,
+    switchDemoUser,
+    exitAdminInspect,
+    logout,
+    resetDemoData,
+  } = useApp();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [openGroups, setOpenGroups] = useState({
+    'peserta-group': true,
+    'absensi-group': true,
+    tugas: true,
+    'berita-acara-group': true,
+  });
+
+  const toggleGroup = (groupId) => {
+    setOpenGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
+  const roleInfo = ROLE_META[currentUser?.role] || ROLE_META.peserta;
+  const settings = data.siteSettings || {};
+
+  const firstAccountByRole = {
+    admin: data.users.find((u) => u.role === 'admin' && u.isActive !== false)?.id || null,
+    fasilitator: data.users.find((u) => u.role === 'fasilitator' && u.isActive !== false)?.id || null,
+    peserta: data.users.find((u) => u.role === 'peserta' && u.isActive !== false)?.id || null,
+  };
+
+  const renderBrandMark = () => {
+    if (settings.faviconUrl) {
+      return (
+        <img
+          src={settings.faviconUrl}
+          alt={settings.appName || 'Logo'}
+          className="w-10 h-10 rounded-xl object-cover border border-slate-200 bg-white shadow-card"
+        />
+      );
+    }
+    return (
+      <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-card shrink-0">
+        <GraduationCap className="w-5 h-5" />
+      </div>
+    );
+  };
+
+  const renderMobileDrawerContent = (onItemClick) => (
+    <div className="flex flex-col h-full">
+      <div className="px-5 py-5 border-b border-slate-100 flex items-center gap-3">
+        {renderBrandMark()}
+        <div className="min-w-0">
+          <p className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
+            {settings.appName || 'Web Induksi PPG'}
+          </p>
+          <p className="text-[11px] font-medium text-slate-500 truncate">
+            {settings.appSubtitle || 'FITK UIN Jakarta • 2026'}
+          </p>
+        </div>
+      </div>
+
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          if (item.children && item.children.length > 0) {
+            const isOpen = openGroups[item.id] !== false;
+            const hasActiveChild = item.children.some((c) => c.id === activeTab);
+            return (
+              <div key={item.id} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(item.id)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                    hasActiveChild
+                      ? 'text-brand-700 bg-brand-50/60'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate flex-1 text-left">{item.label}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {isOpen ? (
+                  <div className="pl-5 space-y-1">
+                    {item.children.map((sub) => {
+                      const subActive = activeTab === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            onTabChange(sub.id);
+                            onItemClick?.();
+                          }}
+                          className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                            subActive
+                              ? 'bg-brand-50 text-brand-700 border border-brand-200/70'
+                              : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                          }`}
+                        >
+                          <span className="truncate flex-1 text-left">{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            );
+          }
+
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                onTabChange(item.id);
+                onItemClick?.();
+              }}
+              className={`relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                active
+                  ? 'bg-brand-50 text-brand-700 border border-brand-200/70'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="p-3 border-t border-slate-100 space-y-1.5">
+        <button
+          type="button"
+          onClick={resetDemoData}
+          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+        >
+          <RotateCcw className="w-4 h-4 text-slate-400" />
+          Reset Data (Admin Only)
+        </button>
+        <button
+          type="button"
+          onClick={logout}
+          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50"
+        >
+          <LogOut className="w-4 h-4" />
+          Keluar Portal
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-canvas p-0 lg:p-4 gap-4">
+      {/* Floating White Left Sidebar with Text Labels */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] bg-white rounded-2xl shadow-soft border border-white/80 py-5 px-3.5 justify-between shrink-0 z-30 no-print">
+        {/* Top Brand / Favicon */}
+        <button
+          type="button"
+          onClick={() => onTabChange('dashboard')}
+          className="flex items-center gap-3 px-1.5 pb-4 border-b border-slate-100 text-left group"
+        >
+          <div className="group-hover:scale-105 transition-transform shrink-0">
+            {renderBrandMark()}
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
+              {settings.appName || 'Web Induksi PPG'}
+            </p>
+            <p className="text-[11px] font-medium text-slate-500 truncate">
+              {settings.appSubtitle || 'FITK UIN Jakarta • 2026'}
+            </p>
+          </div>
+        </button>
+
+        {/* Center Nav with Icon + Label */}
+        <nav className="flex-1 flex flex-col gap-1.5 py-4 overflow-y-auto">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1">
+            Menu {roleInfo.label}
+          </p>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            if (item.children && item.children.length > 0) {
+              const isOpen = openGroups[item.id] !== false;
+              const hasActiveChild = item.children.some((c) => c.id === activeTab);
+              return (
+                <div key={item.id} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(item.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all text-left ${
+                      hasActiveChild
+                        ? 'text-brand-700 bg-brand-50/60'
+                        : 'text-slate-600 hover:text-brand-700 hover:bg-brand-50/60'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        hasActiveChild ? 'text-brand-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate flex-1">{item.label}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {isOpen ? (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="pl-5 space-y-1 overflow-hidden"
+                      >
+                        {item.children.map((sub) => {
+                          const subActive = activeTab === sub.id;
+                          return (
+                            <div key={sub.id} className="relative">
+                              {subActive ? (
+                                <motion.span
+                                  layoutId="rail-active-bar"
+                                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                                  className="absolute -left-[34px] top-1/2 -translate-y-1/2 w-1.5 h-7 bg-brand-600 rounded-r-lg"
+                                />
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => onTabChange(sub.id)}
+                                className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all text-left ${
+                                  subActive
+                                    ? 'bg-brand-50 text-brand-700 shadow-card'
+                                    : 'text-slate-500 hover:text-brand-700 hover:bg-brand-50/50'
+                                }`}
+                              >
+                                <span className="truncate flex-1">{sub.label}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
+              );
+            }
+
+            const active = activeTab === item.id;
+            return (
+              <div key={item.id} className="relative">
+                {active ? (
+                  <motion.span
+                    layoutId="rail-active-bar"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className="absolute -left-3.5 top-1/2 -translate-y-1/2 w-1.5 h-8 bg-brand-600 rounded-r-lg"
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onTabChange(item.id)}
+                  className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all text-left ${
+                    active
+                      ? 'bg-brand-50 text-brand-700 shadow-card'
+                      : 'text-slate-600 hover:text-brand-700 hover:bg-brand-50/60'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-brand-600' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="truncate flex-1">{item.label}</span>
+                </button>
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Actions */}
+        <div className="pt-3 border-t border-slate-100 space-y-1">
+          <button
+            type="button"
+            onClick={resetDemoData}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+          >
+            <RotateCcw className="w-4 h-4 text-slate-400 shrink-0" />
+            <span className="truncate">Reset Data</span>
+          </button>
+          <button
+            type="button"
+            onClick={logout}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span className="truncate">Keluar Portal</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      <AnimatePresence>
+        {mobileOpen ? (
+          <div className="fixed inset-0 z-50 lg:hidden no-print">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileOpen(false)}
+              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]"
+            />
+            <motion.aside
+              initial={{ x: -290 }}
+              animate={{ x: 0 }}
+              exit={{ x: -290 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="relative w-72 max-w-[85vw] h-full bg-white shadow-elevated"
+            >
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              {renderMobileDrawerContent(() => setMobileOpen(false))}
+            </motion.aside>
+          </div>
+        ) : null}
+      </AnimatePresence>
+
+      {/* Right Main Shell */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Clean Floating Top Header (matching reference search + right controls) */}
+        <header className="sticky top-0 lg:top-4 z-20 px-4 pt-3 pb-2 lg:px-2 lg:pt-0 lg:pb-4 bg-canvas/90 backdrop-blur-md no-print">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 flex-1 min-w-[200px] max-w-xl">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="lg:hidden p-2.5 rounded-xl bg-white shadow-soft text-slate-600"
+                aria-label="Buka menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              {/* Search Bar Pill like reference */}
+              <div className="hidden sm:flex items-center gap-2.5 flex-1 h-11 px-4 rounded-2xl bg-white border border-slate-200/70 shadow-soft">
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={`Cari di ${settings.appName || 'Web Induksi'}...`}
+                  className="w-full text-xs sm:text-sm bg-transparent text-slate-800 placeholder:text-slate-400"
+                />
+              </div>
+
+              <div className="sm:hidden min-w-0">
+                <h1 className="text-sm font-extrabold text-slate-900 truncate">{pageTitle}</h1>
+              </div>
+            </div>
+
+            {/* Right Controls: Bell + User Avatar (Demo Role Switcher Removed) */}
+            <div className="flex items-center gap-2.5 shrink-0">
+
+              <button
+                type="button"
+                title="Notifikasi Sistem"
+                className="hidden sm:flex relative w-10 h-10 rounded-xl bg-white border border-slate-200/70 shadow-soft items-center justify-center text-slate-500 hover:text-brand-700"
+              >
+                <Bell className="w-4 h-4" />
+                <span className="absolute top-2 right-2 w-2 h-2 rounded-lg bg-brand-600" />
+              </button>
+
+              <div className="flex items-center gap-2.5 bg-white pl-1.5 pr-3 py-1.5 rounded-2xl border border-slate-200/70 shadow-soft">
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center text-[11px] font-extrabold ${roleInfo.badge}`}
+                >
+                  {getInitials(currentUser?.fullName)}
+                </div>
+                <div className="hidden xl:block min-w-0">
+                  <p className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[140px]">
+                    {currentUser?.fullName}
+                  </p>
+                  <p className="text-[10px] font-medium text-slate-400 leading-tight">
+                    {roleInfo.label}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Subtle Contextual Subheading (Desktop) */}
+        {activeTab !== 'dashboard' ? (
+          <div className="hidden sm:flex items-center justify-between px-4 lg:px-2 pb-4 no-print">
+            <div>
+              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{pageTitle}</h1>
+              {pageSubtitle ? <p className="text-xs text-slate-500 mt-0.5">{pageSubtitle}</p> : null}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Page Body */}
+        <main className="flex-1 px-4 pb-8 lg:px-2 lg:pb-4 max-w-[1480px] w-full space-y-4">
+          {isReadOnlyInspect ? (
+            <div className="p-3.5 rounded-2xl border border-amber-300 bg-amber-50 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-card no-print">
+              <div className="flex items-center gap-2.5 text-xs">
+                <span className="w-8 h-8 rounded-xl bg-amber-200/80 text-amber-900 flex items-center justify-center shrink-0">
+                  <Eye className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="font-extrabold">
+                    Mode Kunjungan Admin (Hanya Lihat — Tidak Bisa Mengisi / Mengedit)
+                  </p>
+                  <p className="text-amber-800">
+                    Sedang melihat progres akun <strong>{currentUser?.fullName}</strong> (
+                    {roleInfo.label}).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={exitAdminInspect}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 shrink-0 self-start sm:self-center"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Kembali ke Admin
+              </button>
+            </div>
+          ) : null}
+
+          <motion.div
+            key={`${currentUser?.role}-${activeTab}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24 }}
+          >
+            {children}
+          </motion.div>
+        </main>
+      </div>
+    </div>
+  );
+}
