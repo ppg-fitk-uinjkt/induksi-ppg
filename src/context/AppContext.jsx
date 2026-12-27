@@ -672,6 +672,8 @@ export function AppProvider({ children }) {
             induksiObj.recordingFolderUrl && !induksiObj.recordingFolderUrl.includes('auto-')
               ? induksiObj.recordingFolderUrl
               : d.recording_folder_url || '',
+          kelasTaskUrls: d.kelas_task_urls || induksiObj.kelasTaskUrls || {},
+          kelasRecordingUrls: d.kelas_recording_urls || induksiObj.kelasRecordingUrls || {},
         };
 
         setData((prev) => ({
@@ -1308,6 +1310,7 @@ export function AppProvider({ children }) {
       feedback,
       gradedBy,
       itemScores,
+      itemNotes,
     }) => {
       if (isReadOnlyInspect) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat menyimpan penilaian.', 'warning');
@@ -1344,9 +1347,14 @@ export function AppProvider({ children }) {
             gradedAt: now,
           },
         ];
-        const mergedAnswers = itemScores
-          ? { ...(existing.answers || {}), _itemScores: itemScores }
-          : existing.answers || {};
+        const mergedAnswers =
+          itemScores || itemNotes
+            ? {
+                ...(existing.answers || {}),
+                ...(itemScores ? { _itemScores: itemScores } : {}),
+                ...(itemNotes ? { _itemNotes: itemNotes } : {}),
+              }
+            : existing.answers || {};
         savedSub = {
           ...existing,
           answers: mergedAnswers,
@@ -1367,7 +1375,10 @@ export function AppProvider({ children }) {
           assignmentId,
           induksiId,
           participantId,
-          answers: itemScores ? { _itemScores: itemScores } : {},
+          answers: {
+            ...(itemScores ? { _itemScores: itemScores } : {}),
+            ...(itemNotes ? { _itemNotes: itemNotes } : {}),
+          },
           files: [],
           status,
           score: numericScore,
@@ -1539,11 +1550,16 @@ export function AppProvider({ children }) {
             doc_number: saved.docNumber,
             induksi_code: saved.autoSnapshot?.induksiCode || '',
             induksi_title: saved.autoSnapshot?.induksiTitle || '',
+            hari_tanggal: saved.autoSnapshot?.hariTanggal || '',
+            waktu: saved.autoSnapshot?.execTime || '',
+            durasi: saved.autoSnapshot?.execDuration || '',
             bidang_studi: saved.autoSnapshot?.bidangStudi || '-',
             hadir: saved.autoSnapshot?.hadir ?? 0,
             total_peserta: saved.autoSnapshot?.totalPeserta ?? 0,
             task_folder_url: saved.autoSnapshot?.taskFolderUrl || '',
             recording_folder_url: saved.autoSnapshot?.recordingFolderUrl || '',
+            template_doc_id: saved.templateSnapshot?.sourceDocId || '',
+            ba_folder_id: saved.autoSnapshot?.baFolderId || '',
           }).catch(() => {
             // Abaikan error jaringan agar penyimpanan lokal tetap aman
           });

@@ -133,11 +133,15 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
 
   const classes = Array.isArray(classesList) ? classesList : [];
   const mainFolders = [adminFolder, absensiFolder, tasksFolder, baFolder, docsFolder];
+  const kelasTaskUrls = {};
+  const kelasRecordingUrls = {};
   classes.forEach(function (kelasName) {
     const cleanKelas = String(kelasName || '').trim();
     if (!cleanKelas) return;
-    mainFolders.forEach(function (parent) {
-      getOrCreateFolder_(parent, cleanKelas);
+    mainFolders.forEach(function (parent, idx) {
+      const sub = getOrCreateFolder_(parent, cleanKelas);
+      if (idx === 2) kelasTaskUrls[cleanKelas] = sub.getUrl();
+      if (idx === 4) kelasRecordingUrls[cleanKelas] = sub.getUrl();
     });
   });
 
@@ -149,6 +153,8 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
     ba_folder_id: baFolder.getId(),
     ba_folder_url: baFolder.getUrl(),
     recording_folder_url: docsFolder.getUrl(),
+    kelas_task_urls: kelasTaskUrls,
+    kelas_recording_urls: kelasRecordingUrls,
   };
 }
 
@@ -684,43 +690,96 @@ function doGet() {
 }
 
 /**
- * Mengirim notifikasi email resmi Berita Acara ke Fasilitator yang bersangkutan.
+ * Mengirim notifikasi email resmi Berita Acara ke Dosen yang bersangkutan
+ * dengan desain modern + lampiran PDF hasil generate.
  */
 function sendBaEmailNotification_(payload) {
   const to = String(payload.recipient_email || '').trim();
   if (!to) {
-    return { sent: false, reason: 'Email fasilitator kosong' };
+    return { sent: false, reason: 'Email Dosen kosong' };
   }
+  const docNum = payload.doc_number || '-';
   const subject =
     payload.subject ||
-    '[Web Induksi] Berita Acara Terbit — ' + (payload.induksi_code || '') + ' (' + (payload.doc_number || '') + ')';
+    '[Web Induksi PPG] Berita Acara Terbit — ' + (payload.induksi_code || '') + ' (' + docNum + ')';
+
+  let pdfBlob = null;
+  let pdfUrl = payload.pdf_url || '';
+  try {
+    const safeName = ('BA_' + (payload.induksi_code || 'Induksi') + '_' + docNum).replace(/[^a-zA-Z0-9_-]+/g, '_');
+    if (payload.template_doc_id && payload.ba_folder_id) {
+      const gen = generateBaFromGoogleDoc_(
+        payload.template_doc_id,
+        payload.ba_folder_id,
+        safeName,
+        payload.replacements || {}
+      );
+      pdfUrl = gen.pdf_url || pdfUrl;
+      pdfBlob = DriveApp.getFileById(gen.pdf_file_id).getBlob();
+    } else {
+      const pdfHtml =
+        '<html><body style="font-family:Arial,sans-serif;padding:28px;color:#0f172a;line-height:1.6;">' +
+        '<h2 style="text-align:center;margin-bottom:4px;">BERITA ACARA PELAKSANAAN KEGIATAN INDUKSI</h2>' +
+        '<p style="text-align:center;color:#475569;margin-top:0;">Nomor: <b>' + docNum + '</b></p>' +
+        '<hr style="border:none;border-top:2px solid #0f172a;margin:16px 0;" />' +
+        '<table style="width:100%;border-collapse:collapse;font-size:13px;">' +
+        '<tr><td style="padding:6px 0;width:160px;color:#475569;">Kegiatan</td><td><b>' + (payload.induksi_code || '') + ' — ' + (payload.induksi_title || '') + '</b></td></tr>' +
+        '<tr><td style="padding:6px 0;color:#475569;">Pelaksanaan</td><td>' + (payload.hari_tanggal || '-') + ' (' + (payload.waktu || '-') + ' • ' + (payload.durasi || '-') + ')</td></tr>' +
+        '<tr><td style="padding:6px 0;color:#475569;">Bidang Studi</td><td>' + (payload.bidang_studi || '-') + '</td></tr>' +
+        '<tr><td style="padding:6px 0;color:#475569;">Dosen Pengampu</td><td>' + (payload.recipient_name || 'Dosen') + '</td></tr>' +
+        '<tr><td style="padding:6px 0;color:#475569;">Kehadiran</td><td>' + (payload.hadir || 0) + ' / ' + (payload.total_peserta || 0) + ' peserta</td></tr>' +
+        '</table>' +
+        '<p style="margin-top:20px;font-size:12px;color:#64748b;">Dokumen ini digenerate otomatis oleh Portal Web Induksi PPG FITK UIN Jakarta (WIB).</p>' +
+        '</body></html>';
+      pdfBlob = Utilities.newBlob(pdfHtml, MimeType.HTML).getAs(MimeType.PDF).setName(safeName + '.pdf');
+      if (payload.ba_folder_id) {
+        const savedPdf = DriveApp.getFolderById(payload.ba_folder_id).createFile(pdfBlob);
+        pdfUrl = savedPdf.getUrl();
+      }
+    }
+  } catch (e) {
+    // Abaikan error pembuatan PDF fallback agar email tetap terkirim
+  }
 
   const htmlBody =
-    '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a;">' +
-    '<p>Yth. <b>' + (payload.recipient_name || 'Fasilitator') + '</b>,</p>' +
-    '<p>Berita Acara pelaksanaan kegiatan induksi berikut telah diterbitkan dan diarsipkan:</p>' +
-    '<table style="border-collapse:collapse;margin:12px 0;">' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Nomor Surat</td><td><b>' + (payload.doc_number || '-') + '</b></td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Kegiatan</td><td>' + (payload.induksi_code || '') + ' — ' + (payload.induksi_title || '') + '</td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Jadwal</td><td>' + (payload.hari_tanggal || '-') + '</td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Bidang Studi</td><td>' + (payload.bidang_studi || '-') + '</td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Kehadiran</td><td>' + (payload.hadir || 0) + ' / ' + (payload.total_peserta || 0) + ' peserta</td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Link Folder Tugas</td><td>' + (payload.task_folder_url || '-') + '</td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Link Rekaman</td><td>' + (payload.recording_folder_url || '-') + '</td></tr>' +
+    '<div style="background:#f8fafc;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">' +
+    '<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">' +
+    '<div style="background:linear-gradient(135deg,#6d28d9,#4f46e5);padding:24px 28px;color:#ffffff;">' +
+    '<p style="margin:0;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;opacity:0.85;">PPG FITK UIN Syarif Hidayatullah Jakarta</p>' +
+    '<h2 style="margin:6px 0 0;font-size:20px;">Berita Acara Induksi Telah Terbit</h2>' +
+    '</div>' +
+    '<div style="padding:24px 28px;line-height:1.6;font-size:14px;">' +
+    '<p style="margin-top:0;">Yth. <b>' + (payload.recipient_name || 'Bapak/Ibu Dosen') + '</b>,</p>' +
+    '<p>Berita Acara pelaksanaan kegiatan induksi berikut telah berhasil diterbitkan, diarsipkan ke Google Drive, dan dilampirkan dalam format PDF pada email ini:</p>' +
+    '<table style="width:100%;border-collapse:collapse;margin:16px 0;background:#f8fafc;border-radius:12px;">' +
+    '<tr><td style="padding:8px 14px;color:#64748b;font-size:13px;">Nomor Surat</td><td style="padding:8px 14px;font-weight:bold;">' + docNum + '</td></tr>' +
+    '<tr><td style="padding:8px 14px;color:#64748b;font-size:13px;">Kegiatan</td><td style="padding:8px 14px;">' + (payload.induksi_code || '') + ' — ' + (payload.induksi_title || '') + '</td></tr>' +
+    '<tr><td style="padding:8px 14px;color:#64748b;font-size:13px;">Pelaksanaan</td><td style="padding:8px 14px;">' + (payload.hari_tanggal || '-') + '</td></tr>' +
+    '<tr><td style="padding:8px 14px;color:#64748b;font-size:13px;">Bidang Studi</td><td style="padding:8px 14px;">' + (payload.bidang_studi || '-') + '</td></tr>' +
+    '<tr><td style="padding:8px 14px;color:#64748b;font-size:13px;">Kehadiran</td><td style="padding:8px 14px;"><b>' + (payload.hadir || 0) + '</b> / ' + (payload.total_peserta || 0) + ' peserta</td></tr>' +
     '</table>' +
+    '<div style="margin:20px 0;">' +
+    (pdfUrl ? '<a href="' + pdfUrl + '" style="display:inline-block;padding:10px 18px;background:#6d28d9;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:bold;font-size:13px;margin-right:8px;">Unduh / Lihat PDF</a>' : '') +
+    (payload.task_folder_url ? '<a href="' + payload.task_folder_url + '" style="display:inline-block;padding:10px 16px;background:#eef2ff;color:#4338ca;text-decoration:none;border-radius:10px;font-weight:bold;font-size:13px;margin-right:8px;">Folder Tugas Kelas</a>' : '') +
+    (payload.recording_folder_url ? '<a href="' + payload.recording_folder_url + '" style="display:inline-block;padding:10px 16px;background:#f0f9ff;color:#0369a1;text-decoration:none;border-radius:10px;font-weight:bold;font-size:13px;">Folder Rekaman Kelas</a>' : '') +
+    '</div>' +
     (payload.verification_url
-      ? '<p>Verifikasi Keabsahan Dokumen: <a href="' + payload.verification_url + '">' + payload.verification_url + '</a></p>'
+      ? '<p style="font-size:12px;color:#475569;">Verifikasi Keabsahan QR Code: <a href="' + payload.verification_url + '">' + payload.verification_url + '</a></p>'
       : '') +
-    '<p style="font-size:12px;color:#64748b;">Dikirim otomatis oleh Web Induksi PPG FITK UIN Jakarta (WIB).</p>' +
-    '</div>';
+    '<p style="font-size:11px;color:#94a3b8;margin-bottom:0;border-top:1px solid #e2e8f0;padding-top:14px;">Dikirim otomatis oleh Web Induksi PPG FITK UIN Jakarta (WIB).</p>' +
+    '</div></div></div>';
 
-  MailApp.sendEmail({
+  const mailOptions = {
     to: to,
     subject: subject,
     htmlBody: htmlBody,
-  });
+  };
+  if (pdfBlob) {
+    mailOptions.attachments = [pdfBlob];
+  }
+  MailApp.sendEmail(mailOptions);
 
-  return { sent: true, recipient: to, sent_at: nowWibIso_() };
+  return { sent: true, recipient: to, pdf_url: pdfUrl, sent_at: nowWibIso_() };
 }
 
 function doPost(e) {

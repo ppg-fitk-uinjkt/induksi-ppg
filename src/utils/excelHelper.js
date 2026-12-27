@@ -613,3 +613,72 @@ export async function parseGradingXlsx(file) {
     })
     .filter((r) => r.accountNo && r.score !== null && !Number.isNaN(r.score));
 }
+
+export function exportAdminTaskMonitoringXlsx(items = [], fileLabel = 'Monitoring_Tugas_Admin') {
+  const headers = [
+    'No',
+    'Nomor Akun',
+    'NIM',
+    'Nama Peserta',
+    'Bidang Studi',
+    'Kelas',
+    'Dosen Pendamping',
+    'Sesi Induksi',
+    'Kode Tugas',
+    'Judul Tugas',
+    'Status Pengumpulan',
+    'Nilai Akhir',
+    'Waktu Kumpul (WIB)',
+    'Catatan Dosen',
+  ];
+  const rows = items.map((it, idx) => ({
+    No: idx + 1,
+    'Nomor Akun': it.peserta?.accountNo || '-',
+    NIM: it.peserta?.nim || it.peserta?.accountNo || '-',
+    'Nama Peserta': it.peserta?.fullName || '-',
+    'Bidang Studi': it.peserta?.prodi || '-',
+    Kelas: it.peserta?.kelas || '-',
+    'Dosen Pendamping': it.fasilitator?.fullName || '-',
+    'Sesi Induksi': it.induksi?.code || '-',
+    'Kode Tugas': it.assignment?.code || '-',
+    'Judul Tugas': it.assignment?.title || '-',
+    'Status Pengumpulan':
+      it.status === 'graded'
+        ? 'Sudah Dinilai'
+        : it.status === 'revision'
+        ? 'Perlu Revisi'
+        : 'Sudah Mengumpulkan (Belum Dinilai)',
+    'Nilai Akhir': it.score ?? '-',
+    'Waktu Kumpul (WIB)': it.submittedAt || '-',
+    'Catatan Dosen': it.feedback || '-',
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+  [1, 2].forEach((colIdx) => {
+    for (let r = 1; r <= rows.length + 10; r++) {
+      const ref = XLSX.utils.encode_cell({ r, c: colIdx });
+      if (ws[ref]) {
+        ws[ref].t = 's';
+        ws[ref].z = '@';
+      }
+    }
+  });
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 26 },
+    { wch: 22 },
+    { wch: 12 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 26 },
+    { wch: 30 },
+    { wch: 12 },
+    { wch: 22 },
+    { wch: 30 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Monitoring_Tugas');
+  XLSX.writeFile(wb, `${fileLabel}.xlsx`);
+}

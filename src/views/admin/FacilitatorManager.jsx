@@ -127,7 +127,7 @@ export function FacilitatorManager() {
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold text-slate-900">Manajemen Akun Fasilitator</h2>
+          <h2 className="text-lg font-extrabold text-slate-900">Manajemen Akun Dosen</h2>
           <p className="text-sm text-slate-500">
             Buat manual atau gunakan fitur <strong>Template, Import &amp; Export Excel (.xlsx)</strong>.
           </p>

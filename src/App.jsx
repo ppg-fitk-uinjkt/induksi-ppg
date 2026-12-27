@@ -104,7 +104,7 @@ function AuthenticatedApp() {
           { id: 'participant-accounts', label: 'Akun Peserta' },
         ],
       },
-      { id: 'facilitators', label: 'Akun Fasilitator', icon: UserCheck },
+      { id: 'facilitators', label: 'Akun Dosen', icon: UserCheck },
       { id: 'induksi', label: 'Sesi & Aktif/Non-aktif', icon: CalendarDays },
       { id: 'plotting', label: 'Plotting Peserta', icon: Users },
       {
@@ -141,17 +141,17 @@ function AuthenticatedApp() {
     ];
     const titles = {
       dashboard: ['Dashboard Admin', 'Kendali penuh sesi, plotting, warna tema & favicon (WIB)'],
-      facilitators: ['Akun Fasilitator', 'Buat manual atau import/export Excel (.xlsx)'],
+      facilitators: ['Akun Dosen', 'Buat manual atau import/export Excel (.xlsx)'],
       participants: ['Data Peserta Sistem Induksi', 'Template, import/export Excel (.xlsx) & kelola data peserta'],
       'participant-accounts': ['Akun Peserta', 'Kelola kredensial Nomor Akun & NIK sebagai password login'],
-      induksi: ['Manajemen Sesi Induksi', 'Aktif/non-aktifkan sesi dan atur mode presensi Mandiri vs Fasilitator'],
-      plotting: ['Plotting Fasilitator & Peserta', 'Pemetaan bimbingan, Ketua Kelas & template Excel plotting'],
-      'attendance-monitoring': ['Monitor Presensi', 'Pantau kehadiran peserta real-time lintas sesi & fasilitator (WIB)'],
+      induksi: ['Manajemen Sesi Induksi', 'Aktif/non-aktifkan sesi dan kelola folder Drive (presensi oleh Dosen)'],
+      plotting: ['Plotting Dosen & Peserta', 'Pemetaan bimbingan, Ketua Kelas & template Excel plotting'],
+      'attendance-monitoring': ['Monitor Presensi', 'Pantau kehadiran peserta real-time lintas sesi & Dosen (WIB)'],
       'attendance-matrix': ['Data Presensi Lengkap', 'Matriks rekap kehadiran per pertemuan untuk setiap peserta'],
-      'task-monitoring': ['Monitoring Tugas (Semua Fasilitator)', 'Pantau seluruh pengumpulan & nilai lintas fasilitator'],
-      assignments: ['Form Builder Penugasan', 'Buat formulir dinamis, batas edit & timer tutup otomatis (WIB)'],
+      'task-monitoring': ['Monitoring Tugas (Semua Dosen)', 'Pantau seluruh pengumpulan & nilai lintas Dosen'],
+      assignments: ['Form Builder Penugasan', 'Buat formulir dinamis, rubrik penilaian & timer tutup otomatis (WIB)'],
       'bank-studi-kasus': ['Bank Soal Studi Kasus', 'Siapkan paket soal 4 kategori (LKPD, Media, Strategi, Penilaian)'],
-      'ba-monitoring': ['Monitoring Berita Acara', 'Rekap seluruh BA per kelas & fasilitator beserta status email'],
+      'ba-monitoring': ['Monitoring Berita Acara', 'Rekap seluruh BA per kelas & Dosen beserta status email'],
       'ba-template': ['Template Berita Acara', 'Master & per-sesi template {{variabel}} + TTD Behind Text'],
       'ba-download': ['Unduh Berita Acara', 'Unduh massal atau pilihan Berita Acara dalam bentuk PDF'],
       folders: ['Arsip Folder Google Drive', 'Tampilan menyeluruh struktur folder seluruh kegiatan'],
@@ -241,12 +241,12 @@ function AuthenticatedApp() {
         pageSubtitle = indTitle;
         content = <FasilitatorBeritaAcara induksiId={indId} />;
       } else {
-        pageTitle = 'Dashboard Fasilitator';
+        pageTitle = 'Dashboard Dosen';
         pageSubtitle = 'Pantau progres peserta yang diplotting Admin kepada Anda';
         content = <FasilitatorDashboard onNavigate={setActiveTab} />;
       }
     } else {
-      pageTitle = 'Dashboard Fasilitator';
+      pageTitle = 'Dashboard Dosen';
       pageSubtitle = 'Pantau progres peserta yang diplotting Admin kepada Anda';
       content = <FasilitatorDashboard onNavigate={setActiveTab} />;
     }

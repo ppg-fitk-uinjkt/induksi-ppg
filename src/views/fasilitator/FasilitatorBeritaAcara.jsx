@@ -64,7 +64,10 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     (currentUser?.role === 'fasilitator' && (baScheme === 'facilitator' || baScheme === 'both')) ||
     (currentUser?.role === 'peserta' && (baScheme === 'ketua_kelas' || baScheme === 'both'));
 
-  const [editing, setEditing] = useState(false);
+  const [baStep, setBaStep] = useState(1);
+  const [execDate, setExecDate] = useState(() => nowWibIso().slice(0, 10));
+  const [execTime, setExecTime] = useState('08:00 - 16:00 WIB');
+  const [execDuration, setExecDuration] = useState('8 Jam');
   const [previewBA, setPreviewBA] = useState(null);
   const [manualValues, setManualValues] = useState({});
   const [signatureData, setSignatureData] = useState('');
@@ -138,6 +141,22 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       new Set(rows.map((r) => r.prodi).filter((x) => x && x !== '-'))
     );
     const bidangStudi = bidangStudiList.join(', ') || '-';
+    const plottedClasses = Array.from(
+      new Set(
+        plots
+          .map((p) => (userMap.get(p.participantId)?.kelas || '').trim())
+          .filter(Boolean)
+      )
+    );
+    const primaryKelas = plottedClasses[0] || '';
+    const directTaskFolderUrl =
+      (primaryKelas && induksi?.kelasTaskUrls?.[primaryKelas]) ||
+      induksi?.taskFolderUrl ||
+      '';
+    const directRecordingFolderUrl =
+      (primaryKelas && induksi?.kelasRecordingUrls?.[primaryKelas]) ||
+      induksi?.recordingFolderUrl ||
+      '';
 
     const pIds = new Set(plots.map((p) => p.participantId));
     const subs = data.submissions.filter(
@@ -226,10 +245,12 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       facilitatorEmail: fasUser?.email || '',
       facilitatorName: fasUser?.fullName || '-',
       ketuaKelasName: ketuaUser?.fullName || '-',
-      reporterRole: isKetuaMode ? 'Ketua Kelas' : 'Fasilitator',
+      reporterRole: isKetuaMode ? 'Ketua Kelas' : 'Dosen',
       reporterName: currentUser?.fullName || '-',
-      taskFolderUrl: induksi?.taskFolderUrl || '',
-      recordingFolderUrl: induksi?.recordingFolderUrl || '',
+      baFolderId: induksi?.baFolderId || '',
+      kelasName: primaryKelas || '-',
+      taskFolderUrl: directTaskFolderUrl,
+      recordingFolderUrl: directRecordingFolderUrl,
       totalPeserta: plots.length,
       hadir: rows.filter((r) => r.rawStatus === 'hadir').length,
       izin: rows.filter((r) => r.rawStatus === 'izin').length,
@@ -251,39 +272,27 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     data.beritaAcara.length + 1
   );
 
+  const effectiveSignedIso = execDate ? `${execDate}T08:00:00+07:00` : nowWibIso();
+
   const liveMirrorBA = {
     docNumber: draftDocNumber,
     reporterRole: currentSnapshot.reporterRole,
-    signedAt: nowWibIso(),
-    autoSnapshot: currentSnapshot,
+    signedAt: effectiveSignedIso,
+    autoSnapshot: {
+      ...currentSnapshot,
+      execTime,
+      execDuration,
+    },
     manualValues,
     facilitatorSignature: signatureData,
     signatureConfig: sigConfig,
   };
 
-  const openGenerator = (induksiId) => {
-    const cfg = getEffectiveBAConfig(data, induksiId);
-    setSelectedInduksiId(induksiId);
-    setManualValues({});
-    setSignatureData('');
-    setSigConfig({
-      widthPx: 160,
-      heightPx: 72,
-      boxWidthPx: 260,
-      boxHeightPx: 124,
-      behindText: true,
-      opacity: 92,
-      offsetY: 4,
-      ...(cfg.template.signatureConfig || {}),
-    });
-    setEditing(true);
-  };
-
   const handlePublish = () => {
-    const submitTimeIso = nowWibIso();
+    const submitTimeIso = effectiveSignedIso;
     const sched = getInduksiScheduleParts(submitTimeIso);
     const nipField = (effectiveTemplate.extraFields || []).find(
-      (f) => f.tagKey?.toLowerCase() === 'nip fasilitator'
+      (f) => f.tagKey?.toLowerCase() === 'nip fasilitator' || f.tagKey?.toLowerCase() === 'nip dosen'
     );
     const nipVal = (nipField && manualValues[nipField.id]) || manualValues['ba-f-nip'] || '-';
     const valueMap = {
@@ -293,10 +302,15 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       Bulan: sched.bulan,
       Tahun: sched.tahun,
       'Hari, Tanggal': sched.hariTanggal,
+      Waktu: execTime,
+      Durasi: execDuration,
       'Bidang Studi': currentSnapshot.bidangStudi,
       Fasilitator: currentSnapshot.facilitatorName,
+      Dosen: currentSnapshot.facilitatorName,
       'Nama Fasilitator': currentSnapshot.facilitatorName,
+      'Nama Dosen': currentSnapshot.facilitatorName,
       'NIP Fasilitator': nipVal,
+      'NIP Dosen': nipVal,
       'Link Folder Tugas': currentSnapshot.taskFolderUrl || 'Belum ditautkan Admin',
       'Link Rekaman': currentSnapshot.recordingFolderUrl || 'Belum ditautkan Admin',
     };
@@ -312,235 +326,50 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       createdById: currentUser?.id,
       reporterRole: currentSnapshot.reporterRole,
       docNumber: draftDocNumber,
-      autoSnapshot: { ...currentSnapshot, nipFasilitator: nipVal },
+      autoSnapshot: {
+        ...currentSnapshot,
+        nipFasilitator: nipVal,
+        hariTanggal: sched.hariTanggal,
+        execTime,
+        execDuration,
+      },
       manualValues,
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
       renderedText: renderTemplateString(effectiveTemplate.rawContent || '', valueMap),
     });
-    setEditing(false);
+    setBaStep(1);
+    setManualValues({});
+    setSignatureData('');
     setPreviewBA(saved);
   };
-
-  // SPLIT-SCREEN LIVE MIRROR WORKSPACE ketika mengisi Berita Acara!
-  if (editing) {
-    return (
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setEditing(false)}>
-              Kembali
-            </Button>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                Isi Berita Acara — {currentSnapshot.induksiCode}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Mirror preview dokumen resmi di sebelah kanan ter-update otomatis setiap Anda mengetik atau membubuhkan TTD.
-              </p>
-            </div>
-          </div>
-          <Button icon={Save} onClick={handlePublish}>
-            Terbitkan &amp; Arsipkan ke Drive
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* LEFT: Form Isian + TTD (6 cols) */}
-          <div className="xl:col-span-6 space-y-4">
-            <div className="p-4 rounded-2xl bg-brand-50/70 border border-brand-200/80 space-y-2.5">
-              <div className="flex items-center gap-2 text-brand-800">
-                <Sparkles className="w-4 h-4" />
-                <p className="text-xs font-extrabold uppercase tracking-wide">
-                  Link Folder Drive &amp; Data Auto-Fill
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {currentSnapshot.taskFolderUrl ? (
-                  <a
-                    href={currentSnapshot.taskFolderUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-brand-200 text-xs font-bold text-brand-700"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Folder Tugas Drive
-                  </a>
-                ) : (
-                  <span className="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                    Link Folder Tugas belum diatur Admin
-                  </span>
-                )}
-                {currentSnapshot.recordingFolderUrl ? (
-                  <a
-                    href={currentSnapshot.recordingFolderUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-xs font-bold text-sky-700"
-                  >
-                    <Video className="w-3.5 h-3.5" />
-                    Folder Rekaman Drive
-                  </a>
-                ) : (
-                  <span className="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                    Link Folder Rekaman belum diatur Admin
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <DynamicFormRenderer
-              fields={effectiveTemplate.extraFields}
-              values={manualValues}
-              onChange={setManualValues}
-            />
-
-            {/* Signature Pad + Custom Behind-Text Size Controls */}
-            <SignaturePad
-              value={signatureData}
-              onChange={setSignatureData}
-              label="Tanda Tangan Fasilitator (Behind Text)"
-            />
-
-            <Card padding="p-4" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-extrabold text-slate-800">
-                  Penyesuaian Ukuran TTD di Kotak
-                </p>
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(sigConfig.behindText)}
-                    onChange={(e) =>
-                      setSigConfig((prev) => ({ ...prev, behindText: e.target.checked }))
-                    }
-                    className="accent-brand-600 w-4 h-4 rounded"
-                  />
-                  Behind Text
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-600">
-                    Lebar: <strong className="tabular-nums">{sigConfig.widthPx}px</strong>
-                  </span>
-                  <input
-                    type="range"
-                    min={80}
-                    max={280}
-                    value={sigConfig.widthPx}
-                    onChange={(e) =>
-                      setSigConfig((prev) => ({ ...prev, widthPx: Number(e.target.value) }))
-                    }
-                    className="w-full accent-brand-600"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-600">
-                    Tinggi: <strong className="tabular-nums">{sigConfig.heightPx}px</strong>
-                  </span>
-                  <input
-                    type="range"
-                    min={36}
-                    max={140}
-                    value={sigConfig.heightPx}
-                    onChange={(e) =>
-                      setSigConfig((prev) => ({ ...prev, heightPx: Number(e.target.value) }))
-                    }
-                    className="w-full accent-brand-600"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-600">
-                    Posisi Y: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
-                  </span>
-                  <input
-                    type="range"
-                    min={-16}
-                    max={60}
-                    value={sigConfig.offsetY}
-                    onChange={(e) =>
-                      setSigConfig((prev) => ({ ...prev, offsetY: Number(e.target.value) }))
-                    }
-                    className="w-full accent-brand-600"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-600">
-                    Opasitas: <strong className="tabular-nums">{sigConfig.opacity}%</strong>
-                  </span>
-                  <input
-                    type="range"
-                    min={40}
-                    max={100}
-                    value={sigConfig.opacity}
-                    onChange={(e) =>
-                      setSigConfig((prev) => ({ ...prev, opacity: Number(e.target.value) }))
-                    }
-                    className="w-full accent-brand-600"
-                  />
-                </label>
-              </div>
-            </Card>
-          </div>
-
-          {/* RIGHT: ALWAYS-VISIBLE LIVE MIRROR PREVIEW (6 cols, sticky!) */}
-          <div className="xl:col-span-6 xl:sticky xl:top-20 space-y-3 max-h-[calc(100vh-6rem)] overflow-y-auto pr-1">
-            <div className="flex items-center justify-between">
-              <Badge tone="brand" icon={Eye}>
-                Mirror Preview Dokumen Resmi (Live)
-              </Badge>
-              <Button size="sm" variant="secondary" icon={Printer} onClick={() => window.print()}>
-                Cetak PDF
-              </Button>
-            </div>
-            <BeritaAcaraDocument
-              template={effectiveTemplate}
-              beritaAcara={liveMirrorBA}
-              verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">
-            Berita Acara ({isKetuaMode ? 'Ketua Kelas' : 'Fasilitator'})
+            Berita Acara ({isKetuaMode ? 'Ketua Kelas' : 'Dosen'})
           </h2>
           <p className="text-sm text-slate-500">
-            Saat membuat Berita Acara, layar terbagi menjadi Form Isian + Mirror Preview dokumen resmi secara langsung.
+            Isi form pelaksanaan → Preview → Tanda Tangan → Preview Akhir → Kirim Berita Acara.
           </p>
         </div>
-        {canCreate ? (
-          <div className="flex items-center gap-2">
-            <select
-              value={effectiveInduksiId}
-              onChange={(e) => setSelectedInduksiId(e.target.value)}
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800"
-            >
-              {availableSessions.length === 0 ? (
-                <option value="">Belum ada sesi aktif</option>
-              ) : (
-                availableSessions.map((ind) => (
-                  <option key={ind.id} value={ind.id}>
-                    {ind.code}
-                  </option>
-                ))
-              )}
-            </select>
-            <Button
-              icon={Plus}
-              disabled={!effectiveInduksiId}
-              onClick={() => openGenerator(effectiveInduksiId)}
-            >
-              Buat Berita Acara
-            </Button>
-          </div>
+        {availableSessions.length > 0 ? (
+          <select
+            value={effectiveInduksiId}
+            onChange={(e) => {
+              setSelectedInduksiId(e.target.value);
+              setBaStep(1);
+            }}
+            className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800"
+          >
+            {availableSessions.map((ind) => (
+              <option key={ind.id} value={ind.id}>
+                {ind.code} — {ind.title}
+              </option>
+            ))}
+          </select>
         ) : null}
       </div>
 
@@ -550,12 +379,272 @@ export function FasilitatorBeritaAcara({ induksiId }) {
           <div>
             <p className="text-sm font-bold">
               Skema Berita Acara saat ini ditugaskan ke:{' '}
-              {baScheme === 'ketua_kelas' ? 'Ketua Kelas' : 'Fasilitator'}
+              {baScheme === 'ketua_kelas' ? 'Ketua Kelas' : 'Dosen'}
             </p>
             <p className="text-xs text-sky-800 mt-0.5">
               Admin mengatur penanggung jawab pembuatan Berita Acara melalui menu Pengaturan.
             </p>
           </div>
+        </div>
+      ) : effectiveInduksiId ? (
+        <div className="space-y-4">
+          {/* 4-Step Progress Bar */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 1, label: '1. Isi Form Pelaksanaan' },
+              { id: 2, label: '2. Preview Dokumen' },
+              { id: 3, label: '3. Tanda Tangan' },
+              { id: 4, label: '4. Preview Akhir & Kirim' },
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setBaStep(st.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                  baStep === st.id
+                    ? 'bg-brand-600 text-white shadow-card'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          {baStep === 1 ? (
+            <div className="space-y-4">
+              {/* Link Folder Kelas langsung */}
+              <div className="p-4 rounded-2xl bg-brand-50/70 border border-brand-200/80 space-y-2.5">
+                <div className="flex items-center gap-2 text-brand-800">
+                  <Sparkles className="w-4 h-4" />
+                  <p className="text-xs font-extrabold uppercase tracking-wide">
+                    Link Folder Drive Kelas {currentSnapshot.kelasName !== '-' ? `(${currentSnapshot.kelasName})` : ''} &amp; Data Auto-Fill
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {currentSnapshot.taskFolderUrl ? (
+                    <a
+                      href={currentSnapshot.taskFolderUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-brand-200 text-xs font-bold text-brand-700 hover:bg-brand-50"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Folder Tugas Kelas
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                      Link Folder Tugas belum diatur
+                    </span>
+                  )}
+                  {currentSnapshot.recordingFolderUrl ? (
+                    <a
+                      href={currentSnapshot.recordingFolderUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-xs font-bold text-sky-700 hover:bg-sky-50"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      Folder Rekaman Kelas
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                      Link Folder Rekaman belum diatur
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Input Pelaksanaan oleh Dosen: Hari, Tanggal, Waktu, Durasi */}
+              <Card className="space-y-3" padding="p-4 sm:p-5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Waktu &amp; Tanggal Pelaksanaan (Diisi Dosen)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-600">
+                      Hari &amp; Tanggal Pelaksanaan
+                    </label>
+                    <input
+                      type="date"
+                      value={execDate}
+                      onChange={(e) => setExecDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-600">Waktu Pelaksanaan</label>
+                    <input
+                      type="text"
+                      value={execTime}
+                      onChange={(e) => setExecTime(e.target.value)}
+                      placeholder="08:00 - 16:00 WIB"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-600">Durasi</label>
+                    <input
+                      type="text"
+                      value={execDuration}
+                      onChange={(e) => setExecDuration(e.target.value)}
+                      placeholder="8 Jam / 120 Menit"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
+              </Card>
+
+              <DynamicFormRenderer
+                fields={effectiveTemplate.extraFields}
+                values={manualValues}
+                onChange={setManualValues}
+              />
+
+              <div className="flex justify-end">
+                <Button icon={Eye} onClick={() => setBaStep(2)}>
+                  Lanjut ke Preview →
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {baStep === 2 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(1)}>
+                  Kembali Edit Form
+                </Button>
+                <Button onClick={() => setBaStep(3)}>Lanjut ke Tanda Tangan →</Button>
+              </div>
+              <BeritaAcaraDocument
+                template={effectiveTemplate}
+                beritaAcara={liveMirrorBA}
+                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+              />
+            </div>
+          ) : null}
+
+          {baStep === 3 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(2)}>
+                  Kembali ke Preview
+                </Button>
+                <Button icon={Eye} onClick={() => setBaStep(4)}>
+                  Preview Akhir (Dengan TTD) →
+                </Button>
+              </div>
+              <SignaturePad
+                value={signatureData}
+                onChange={setSignatureData}
+                label="Tanda Tangan Dosen (Behind Text)"
+              />
+              <Card padding="p-4" className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-extrabold text-slate-800">
+                    Penyesuaian Ukuran TTD di Kotak
+                  </p>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(sigConfig.behindText)}
+                      onChange={(e) =>
+                        setSigConfig((prev) => ({ ...prev, behindText: e.target.checked }))
+                      }
+                      className="accent-brand-600 w-4 h-4 rounded"
+                    />
+                    Behind Text
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Lebar: <strong className="tabular-nums">{sigConfig.widthPx}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={80}
+                      max={280}
+                      value={sigConfig.widthPx}
+                      onChange={(e) =>
+                        setSigConfig((prev) => ({ ...prev, widthPx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Tinggi: <strong className="tabular-nums">{sigConfig.heightPx}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={36}
+                      max={140}
+                      value={sigConfig.heightPx}
+                      onChange={(e) =>
+                        setSigConfig((prev) => ({ ...prev, heightPx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Posisi Y: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={-16}
+                      max={60}
+                      value={sigConfig.offsetY}
+                      onChange={(e) =>
+                        setSigConfig((prev) => ({ ...prev, offsetY: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600">
+                      Opasitas: <strong className="tabular-nums">{sigConfig.opacity}%</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={40}
+                      max={100}
+                      value={sigConfig.opacity}
+                      onChange={(e) =>
+                        setSigConfig((prev) => ({ ...prev, opacity: Number(e.target.value) }))
+                      }
+                      className="w-full accent-brand-600"
+                    />
+                  </label>
+                </div>
+              </Card>
+            </div>
+          ) : null}
+
+          {baStep === 4 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(3)}>
+                  Ubah Tanda Tangan
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" icon={Printer} onClick={() => window.print()}>
+                    Cetak PDF
+                  </Button>
+                  <Button icon={Save} onClick={handlePublish}>
+                    Kirim &amp; Terbitkan Berita Acara
+                  </Button>
+                </div>
+              </div>
+              <BeritaAcaraDocument
+                template={effectiveTemplate}
+                beritaAcara={liveMirrorBA}
+                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
 

@@ -303,11 +303,12 @@ export function BATemplateManager() {
     e.target.value = '';
   };
 
-  const handleGenerateTemplate = async () => {
+  const handleGenerateTemplate = async (overrideUrl = null) => {
     setGeneratingTemplate(true);
     try {
       let extractedText = '';
-      if (draft.sourceMode === 'upload' && pendingFile) {
+      const targetUrl = typeof overrideUrl === 'string' ? overrideUrl : draft.sourceUrl;
+      if (!overrideUrl && draft.sourceMode === 'upload' && pendingFile) {
         const ext = (pendingFile.name.split('.').pop() || '').toLowerCase();
         if (ext === 'docx') {
           extractedText = await extractTextFromDocx(pendingFile);
@@ -320,8 +321,8 @@ export function BATemplateManager() {
             'warning'
           );
         }
-      } else if (draft.sourceUrl) {
-        const docId = extractGoogleDocId(draft.sourceUrl);
+      } else if (targetUrl) {
+        const docId = extractGoogleDocId(targetUrl);
         if (!docId) {
           pushToast('Link Google Docs tidak valid (tidak ditemukan ID dokumen).', 'warning');
           setGeneratingTemplate(false);
@@ -608,14 +609,19 @@ export function BATemplateManager() {
                 <input
                   type="url"
                   value={draft.sourceUrl || ''}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const url = e.target.value;
+                    const docId = extractGoogleDocId(url);
                     setDraft({
                       ...draft,
                       sourceMode: 'link',
-                      sourceUrl: e.target.value,
-                      sourceDocId: extractGoogleDocId(e.target.value),
-                    })
-                  }
+                      sourceUrl: url,
+                      sourceDocId: docId,
+                    });
+                    if (docId) {
+                      handleGenerateTemplate(url);
+                    }
+                  }}
                   placeholder="https://docs.google.com/document/d/.../edit"
                   className={`${inputCls} pl-9 font-mono text-xs h-11`}
                 />
@@ -638,7 +644,7 @@ export function BATemplateManager() {
             <Button
               icon={Sparkles}
               disabled={generatingTemplate}
-              onClick={handleGenerateTemplate}
+              onClick={() => handleGenerateTemplate()}
             >
               {generatingTemplate ? 'Membaca Template...' : 'Generate Template'}
             </Button>

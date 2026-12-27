@@ -2,13 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ClipboardCheck,
   Save,
-  FileText,
   Search,
   Timer,
   Eye,
   ExternalLink,
   Download,
   UploadCloud,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { exportGradingXlsx, parseGradingXlsx } from '../../utils/excelHelper.js';
@@ -20,6 +20,39 @@ import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
 import { FasilitatorStudiKasusSetup } from './FasilitatorStudiKasusSetup.jsx';
 import { formatDateTimeID } from '../../utils/geo.js';
+
+const FALLBACK_RUBRIC = {
+  levels: ['90', '80', '70'],
+  rows: [
+    {
+      id: 'rub-1',
+      indicator: 'Keterbukaan (Aksesibilitas Dokumen)',
+      descriptions: {
+        '90': 'Dokumen dapat dibuka dan seluruh isi dapat diakses dengan baik.',
+        '80': 'Dokumen dapat dibuka, tetapi sebagian isi kosong atau tidak dapat diakses.',
+        '70': 'Dokumen tidak dapat dibuka atau diakses.',
+      },
+    },
+    {
+      id: 'rub-2',
+      indicator: 'Kelengkapan Dokumen',
+      descriptions: {
+        '90': 'Seluruh dokumen yang dipersyaratkan tersedia secara lengkap.',
+        '80': 'Sebagian besar dokumen tersedia, tetapi masih ada beberapa yang belum terpenuhi.',
+        '70': 'Sebagian besar dokumen yang dipersyaratkan belum tersedia.',
+      },
+    },
+    {
+      id: 'rub-3',
+      indicator: 'Kualitas dan Kesesuaian Dokumen',
+      descriptions: {
+        '90': 'Dokumen berkualitas baik, sesuai ketentuan, tersusun sistematis, dan memiliki informasi yang jelas.',
+        '80': 'Dokumen cukup baik dan sesuai, tetapi masih terdapat beberapa kekurangan.',
+        '70': 'Dokumen kurang berkualitas, tidak sesuai ketentuan, dan memiliki banyak kekurangan.',
+      },
+    },
+  ],
+};
 
 function extractSubmissionItems(row) {
   const sub = row?.submission;
@@ -33,6 +66,9 @@ function extractSubmissionItems(row) {
       label: f.name || `File ${idx + 1}`,
       kind: 'file',
       url: f.url || '',
+      dataUrl: f.dataUrl || '',
+      previewUrl: f.previewUrl || '',
+      type: f.type || '',
     });
   });
 
@@ -64,11 +100,13 @@ export function FasilitatorGrading({ induksiId }) {
 
   // Modal Preview File/Link & Jawaban
   const [previewRow, setPreviewRow] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   // Modal Penilaian Manual
   const [gradeRow, setGradeRow] = useState(null);
   const [score, setScore] = useState('');
   const [itemScores, setItemScores] = useState({});
+  const [itemNotes, setItemNotes] = useState({});
   const [status, setStatus] = useState('graded');
   const [feedback, setFeedback] = useState('');
 
@@ -136,11 +174,15 @@ export function FasilitatorGrading({ induksiId }) {
   const openGradeModal = (row) => {
     const items = extractSubmissionItems(row);
     const savedItemScores = row.submission?.answers?._itemScores || {};
+    const savedItemNotes = row.submission?.answers?._itemNotes || {};
     const initItems = {};
+    const initNotes = {};
     items.forEach((it) => {
       initItems[it.key] = savedItemScores[it.key] ?? '';
+      initNotes[it.key] = savedItemNotes[it.key] ?? '';
     });
     setItemScores(initItems);
+    setItemNotes(initNotes);
     setScore(row.submission?.score ?? '');
     setStatus(row.submission?.status === 'revision' ? 'revision' : 'graded');
     setFeedback(row.submission?.feedback || '');
@@ -179,6 +221,7 @@ export function FasilitatorGrading({ induksiId }) {
       feedback,
       gradedBy: currentUser?.id,
       itemScores: isPerItemMode ? itemScores : undefined,
+      itemNotes: isPerItemMode ? itemNotes : undefined,
     });
     setGradeRow(null);
   };
@@ -476,16 +519,15 @@ export function FasilitatorGrading({ induksiId }) {
                       className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"
                     >
                       <span className="font-semibold text-slate-800 truncate">{it.label}</span>
-                      {it.url ? (
-                        <a
-                          href={it.url}
-                          target="_blank"
-                          rel="noreferrer"
+                      {it.url || it.dataUrl || it.previewUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(it)}
                           className="inline-flex items-center gap-1 text-brand-700 font-bold hover:underline shrink-0"
                         >
-                          Buka
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
+                          <Eye className="w-3.5 h-3.5" />
+                          Lihat Dokumen
+                        </button>
                       ) : (
                         <Badge tone="neutral">File Terlampir</Badge>
                       )}
@@ -535,91 +577,107 @@ export function FasilitatorGrading({ induksiId }) {
       >
         {gradeRow ? (
           <form id="fas-grade-form" onSubmit={handleSaveGrade} className="space-y-5">
-            {/* Rubrik Penilaian Acuan (Hanya Lihat) */}
-            {gradeRow.assignment.rubric?.rows?.length > 0 ? (
-              <div className="space-y-2">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                  Rubrik Penilaian (Acuan — Masukkan Nilai Secara Manual)
-                </p>
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-xs border-collapse">
-                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                      <tr>
-                        <th className="p-2.5 text-left border-r border-slate-200">
-                          Indikator / Nilai
-                        </th>
-                        {(gradeRow.assignment.rubric.levels || []).map((lvl) => (
-                          <th
-                            key={lvl}
-                            className="p-2.5 text-center font-extrabold border-r border-slate-200 last:border-r-0"
-                          >
-                            {lvl}
+            {/* Rubrik Penilaian Acuan (Hanya Lihat — Selalu Tampil) */}
+            {(() => {
+              const activeRubric =
+                gradeRow.assignment.rubric?.rows?.length > 0
+                  ? gradeRow.assignment.rubric
+                  : FALLBACK_RUBRIC;
+              return (
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Rubrik Penilaian (Acuan — Masukkan Nilai Secara Manual)
+                  </p>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                        <tr>
+                          <th className="p-2.5 text-left border-r border-slate-200">
+                            Indikator / Nilai
                           </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 bg-white">
-                      {gradeRow.assignment.rubric.rows.map((r) => (
-                        <tr key={r.id}>
-                          <td className="p-2.5 font-bold text-slate-800 border-r border-slate-200 align-top">
-                            {r.indicator}
-                          </td>
-                          {(gradeRow.assignment.rubric.levels || []).map((lvl) => (
-                            <td
+                          {(activeRubric.levels || []).map((lvl) => (
+                            <th
                               key={lvl}
-                              className="p-2.5 text-slate-600 border-r border-slate-200 last:border-r-0 align-top"
+                              className="p-2.5 text-center font-extrabold border-r border-slate-200 last:border-r-0"
                             >
-                              {r.descriptions?.[lvl] || '-'}
-                            </td>
+                              {lvl}
+                            </th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {activeRubric.rows.map((r) => (
+                          <tr key={r.id}>
+                            <td className="p-2.5 font-bold text-slate-800 border-r border-slate-200 align-top">
+                              {r.indicator}
+                            </td>
+                            {(activeRubric.levels || []).map((lvl) => (
+                              <td
+                                key={lvl}
+                                className="p-2.5 text-slate-600 border-r border-slate-200 last:border-r-0 align-top"
+                              >
+                                {r.descriptions?.[lvl] || '-'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
-            ) : null}
+              );
+            })()}
 
             {/* Penilaian Per Item File/Link jika mode per_item */}
             {isPerItemMode ? (
               <div className="space-y-2.5 p-4 rounded-2xl bg-slate-50 border border-slate-200">
                 <p className="text-xs font-extrabold uppercase text-slate-700">
-                  Nilai Per File / Link ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
+                  Nilai &amp; Catatan Per File / Link ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
                 </p>
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {gradeRowItems.map((it, idx) => (
                     <div
                       key={it.key}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-slate-200"
+                      className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-bold text-slate-400 tabular-nums">
-                          {idx + 1}.
-                        </span>
-                        <span className="text-xs font-semibold text-slate-800 truncate">
-                          {it.label}
-                        </span>
-                        {it.url ? (
-                          <a
-                            href={it.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:underline shrink-0"
-                          >
-                            Preview
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        ) : null}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-slate-400 tabular-nums">
+                            {idx + 1}.
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800 truncate">
+                            {it.label}
+                          </span>
+                          {it.url || it.dataUrl || it.previewUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(it)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:underline shrink-0"
+                            >
+                              <Eye className="w-3 h-3" />
+                              Lihat Dokumen
+                            </button>
+                          ) : null}
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          max={gradeRow.assignment.maxScore || 100}
+                          required
+                          placeholder="Nilai"
+                          value={itemScores[it.key] ?? ''}
+                          onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
+                          className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600"
+                        />
                       </div>
                       <input
-                        type="number"
-                        min={0}
-                        max={gradeRow.assignment.maxScore || 100}
-                        required
-                        placeholder="Nilai"
-                        value={itemScores[it.key] ?? ''}
-                        onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
-                        className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600"
+                        type="text"
+                        placeholder={`Catatan khusus untuk item "${it.label}" (opsional)...`}
+                        value={itemNotes[it.key] ?? ''}
+                        onChange={(e) =>
+                          setItemNotes((prev) => ({ ...prev, [it.key]: e.target.value }))
+                        }
+                        className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-700 focus:bg-white focus:border-brand-600"
                       />
                     </div>
                   ))}
@@ -629,19 +687,32 @@ export function FasilitatorGrading({ induksiId }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-600 uppercase">
-                  {isPerItemMode
-                    ? `Nilai Akhir Rata-Rata (Maks. ${gradeRow.assignment.maxScore || 100})`
-                    : `Skor Nilai (Maks. ${gradeRow.assignment.maxScore || 100})`}
+                <label className="text-xs font-bold text-slate-600 uppercase flex items-center gap-1.5">
+                  {isPerItemMode ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-brand-600" />
+                      Nilai Akhir Rata-Rata (Terkunci Sistem)
+                    </>
+                  ) : (
+                    `Skor Nilai (Maks. ${gradeRow.assignment.maxScore || 100})`
+                  )}
                 </label>
                 <input
                   type="number"
                   min={0}
                   max={gradeRow.assignment.maxScore || 100}
                   required
+                  readOnly={isPerItemMode}
+                  disabled={isPerItemMode}
                   value={score}
-                  onChange={(e) => setScore(e.target.value)}
-                  className="w-full h-11 px-4 rounded-xl border border-slate-200 text-base font-extrabold tabular-nums focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                  onChange={(e) => {
+                    if (!isPerItemMode) setScore(e.target.value);
+                  }}
+                  className={`w-full h-11 px-4 rounded-xl border text-base font-extrabold tabular-nums ${
+                    isPerItemMode
+                      ? 'border-brand-200 bg-brand-50/60 text-brand-900 cursor-not-allowed'
+                      : 'border-slate-200 bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100'
+                  }`}
                 />
               </div>
               <div className="space-y-1.5">
@@ -683,6 +754,60 @@ export function FasilitatorGrading({ induksiId }) {
         size="2xl"
       >
         <FasilitatorStudiKasusSetup />
+      </Modal>
+
+      {/* Modal Pop-Up Preview Dokumen */}
+      <Modal
+        open={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.label || 'Preview Dokumen'}
+        size="xl"
+        footer={
+          <div className="flex items-center gap-2">
+            {previewDoc?.url || previewDoc?.dataUrl || previewDoc?.previewUrl ? (
+              <a
+                href={previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Buka di Tab Baru
+              </a>
+            ) : null}
+            <Button variant="secondary" onClick={() => setPreviewDoc(null)}>
+              Tutup
+            </Button>
+          </div>
+        }
+      >
+        {previewDoc ? (
+          (() => {
+            const rawSrc = previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl || '';
+            const embedSrc = rawSrc.includes('drive.google.com')
+              ? rawSrc.replace(/\/view(\?.*)?$/, '/preview').replace(/\/edit(\?.*)?$/, '/preview')
+              : rawSrc;
+            const isImg =
+              (previewDoc.type || '').startsWith('image/') ||
+              /\.(png|jpg|jpeg|webp|gif)$/i.test(previewDoc.label || '');
+            if (isImg) {
+              return (
+                <img
+                  src={embedSrc}
+                  alt={previewDoc.label}
+                  className="max-h-[65vh] mx-auto rounded-xl border border-slate-200 object-contain"
+                />
+              );
+            }
+            return (
+              <iframe
+                src={embedSrc}
+                title={previewDoc.label}
+                className="w-full h-[65vh] rounded-xl border border-slate-200 bg-slate-50"
+              />
+            );
+          })()
+        ) : null}
       </Modal>
     </div>
   );

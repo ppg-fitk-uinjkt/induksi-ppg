@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ClipboardCheck, Search, Eye, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
+import { ClipboardCheck, Search, Eye, CheckCircle2, Clock, AlertCircle, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
+import { exportAdminTaskMonitoringXlsx } from '../../utils/excelHelper.js';
 import { StatCard } from '../../components/ui/StatCard.jsx';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -92,7 +93,48 @@ export function AdminTaskMonitoring() {
       <Card className="space-y-4">
         <CardHeader
           title={`Rekap Tugas Masuk (${filtered.length})`}
-          description="Menampilkan keseluruhan data dari semua fasilitator."
+          description="Menampilkan keseluruhan data dari semua Dosen."
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={Download}
+                disabled={filtered.length === 0}
+                onClick={() => exportAdminTaskMonitoringXlsx(filtered, 'Monitoring_Semua_Tugas')}
+              >
+                Export Semua (.xlsx)
+              </Button>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={Download}
+                disabled={filtered.filter((s) => s.status === 'graded').length === 0}
+                onClick={() =>
+                  exportAdminTaskMonitoringXlsx(
+                    filtered.filter((s) => s.status === 'graded'),
+                    'Monitoring_Sudah_Dinilai'
+                  )
+                }
+              >
+                Sudah Dinilai
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={Download}
+                disabled={filtered.filter((s) => s.status === 'submitted').length === 0}
+                onClick={() =>
+                  exportAdminTaskMonitoringXlsx(
+                    filtered.filter((s) => s.status === 'submitted'),
+                    'Monitoring_Belum_Dinilai'
+                  )
+                }
+              >
+                Belum Dinilai
+              </Button>
+            </div>
+          }
         />
 
         {/* Filter Bar */}

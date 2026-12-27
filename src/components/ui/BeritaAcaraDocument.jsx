@@ -70,12 +70,17 @@ export function BeritaAcaraDocument({
     'Hari, Tanggal': sched.hariTanggal,
     'Bidang Studi': snap.bidangStudi || '-',
     Fasilitator: snap.facilitatorName || '-',
+    Dosen: snap.facilitatorName || '-',
     'Nama Fasilitator': snap.facilitatorName || '-',
+    'Nama Dosen': snap.facilitatorName || '-',
     'Link Folder Tugas': snap.taskFolderUrl || '-',
     'Link Rekaman': snap.recordingFolderUrl || '-',
     'Catatan Khusus': catatanKhusus,
     'Rekomendasi Tindak Lanjut': rekomendasi,
     'NIP Fasilitator': nipFasilitator,
+    'NIP Dosen': nipFasilitator,
+    Waktu: snap.execTime || '-',
+    Durasi: snap.execDuration || '-',
   };
 
   const fullValueMap = { ...systemValueMap };
@@ -201,7 +206,7 @@ export function BeritaAcaraDocument({
       style={{ width: `min(100%, ${sigCfg.boxWidthPx}px)` }}
     >
       <div className="bg-slate-50 border-b border-slate-200 px-3 py-1 text-center">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Fasilitator</p>
+        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Dosen</p>
       </div>
       <div
         className="relative px-4 py-3 flex flex-col items-center justify-between text-center overflow-hidden"
@@ -232,7 +237,7 @@ export function BeritaAcaraDocument({
             }
             style={{ height: `${Math.min(sigCfg.heightPx, 90)}px` }}
           >
-            <span className="text-[10px] font-mono text-slate-300">TTD Fasilitator</span>
+            <span className="text-[10px] font-mono text-slate-300">TTD Dosen</span>
           </div>
         )}
 
@@ -241,7 +246,7 @@ export function BeritaAcaraDocument({
         </p>
         <div className="relative z-10 pt-10">
           <p className="text-xs font-bold text-slate-900 underline underline-offset-4">
-            {snap.facilitatorName || snap.reporterName || 'Nama Fasilitator'}
+            {snap.facilitatorName || snap.reporterName || 'Nama Dosen'}
           </p>
           <p className="text-[10px] font-semibold text-slate-600 mt-0.5 tabular-nums">
             NIP. {nipFasilitator}
@@ -663,7 +668,7 @@ export function BeritaAcaraDocument({
                 }
                 style={{ height: `${Math.min(sigCfg.heightPx, 90)}px` }}
               >
-                <span className="text-[10px] font-mono text-slate-300">TTD Fasilitator</span>
+                <span className="text-[10px] font-mono text-slate-300">TTD Dosen</span>
               </div>
             )}
 

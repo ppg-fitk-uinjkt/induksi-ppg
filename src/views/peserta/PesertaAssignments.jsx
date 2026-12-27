@@ -10,6 +10,8 @@ import {
   FileText,
   BookOpen,
   Play,
+  Eye,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { STUDI_KASUS_PROMPTS } from '../../data/seedData.js';
@@ -30,6 +32,7 @@ export function PesertaAssignments({ induksiId }) {
   const [activeAsg, setActiveAsg] = useState(null);
   const [values, setValues] = useState({});
   const [files, setFiles] = useState([]);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -427,15 +430,35 @@ export function PesertaAssignments({ induksiId }) {
                       </p>
                       {field.type === 'file_upload' ? (
                         <div className="flex flex-wrap gap-2 pt-1">
-                          {(activeSub?.files || []).length > 0 ? (
-                            activeSub.files.map((f, i) => (
-                              <Badge key={i} tone="info" icon={FileText}>
-                                {f.name}
-                              </Badge>
-                            ))
-                          ) : (
-                            <span className="text-xs text-slate-400 italic">Tidak ada file</span>
-                          )}
+                          {(() => {
+                            const matchedFiles = (activeSub?.files || []).filter(
+                              (f) => f.fieldId === field.id
+                            );
+                            if (matchedFiles.length === 0) {
+                              return (
+                                <span className="text-xs text-slate-400 italic">Tidak ada file</span>
+                              );
+                            }
+                            return matchedFiles.map((f, i) => (
+                              <div
+                                key={i}
+                                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                                <span className="font-semibold">{f.name}</span>
+                                {f.url || f.dataUrl || f.previewUrl ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDoc(f)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-sky-200 text-[11px] font-bold text-brand-700 hover:bg-brand-50"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    Lihat Dokumen
+                                  </button>
+                                ) : null}
+                              </div>
+                            ));
+                          })()}
                         </div>
                       ) : (
                         <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
@@ -510,6 +533,40 @@ export function PesertaAssignments({ induksiId }) {
               />
             </div>
           )
+        ) : null}
+      </Modal>
+
+      {/* Modal Preview Dokumen Peserta */}
+      <Modal
+        open={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.name || 'Lihat Dokumen'}
+        size="xl"
+        footer={
+          <div className="flex items-center gap-2">
+            {previewDoc?.url || previewDoc?.dataUrl || previewDoc?.previewUrl ? (
+              <a
+                href={previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Buka di Tab Baru
+              </a>
+            ) : null}
+            <Button variant="secondary" onClick={() => setPreviewDoc(null)}>
+              Tutup
+            </Button>
+          </div>
+        }
+      >
+        {previewDoc ? (
+          <iframe
+            src={previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl || ''}
+            title={previewDoc.name}
+            className="w-full h-[65vh] rounded-xl border border-slate-200 bg-slate-50"
+          />
         ) : null}
       </Modal>
     </div>

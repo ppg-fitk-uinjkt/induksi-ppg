@@ -1,7 +1,9 @@
-import React from 'react';
-import { UploadCloud, FileText, Trash2, Link2, BookOpen } from 'lucide-react';
+import React, { useState } from 'react';
+import { UploadCloud, FileText, Trash2, Link2, BookOpen, Eye, ExternalLink } from 'lucide-react';
 import { formatFileSize } from '../../utils/geo.js';
 import { STUDI_KASUS_PROMPTS } from '../../data/seedData.js';
+import { Modal } from './Modal.jsx';
+import { Button } from './Button.jsx';
 
 const inputBase =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 transition-all disabled:bg-slate-50 disabled:text-slate-500';
@@ -20,6 +22,8 @@ export function DynamicFormRenderer({
   onFilesChange,
   readOnly = false,
 }) {
+  const [previewDoc, setPreviewDoc] = useState(null);
+
   const handleFieldChange = (fieldId, val) => {
     if (readOnly || !onChange) return;
     onChange({ ...values, [fieldId]: val });
@@ -34,14 +38,46 @@ export function DynamicFormRenderer({
     onChange({ ...values, [fieldId]: next });
   };
 
-  const handleFilePick = (e, field) => {
+  const handleFilePick = async (e, field) => {
     if (readOnly || !onFilesChange) return;
-    const picked = Array.from(e.target.files || []).map((f) => ({
-      name: f.name,
-      size: f.size,
-      type: f.type,
-      fieldId: field.id,
-    }));
+    const rawFiles = Array.from(e.target.files || []);
+    const picked = await Promise.all(
+      rawFiles.map(
+        (f) =>
+          new Promise((resolve) => {
+            const objectUrl = URL.createObjectURL(f);
+            if (f.size <= 1.5 * 1024 * 1024) {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve({
+                  name: f.name,
+                  size: f.size,
+                  type: f.type,
+                  fieldId: field.id,
+                  previewUrl: objectUrl,
+                  dataUrl: String(reader.result || ''),
+                });
+              reader.onerror = () =>
+                resolve({
+                  name: f.name,
+                  size: f.size,
+                  type: f.type,
+                  fieldId: field.id,
+                  previewUrl: objectUrl,
+                });
+              reader.readAsDataURL(f);
+            } else {
+              resolve({
+                name: f.name,
+                size: f.size,
+                type: f.type,
+                fieldId: field.id,
+                previewUrl: objectUrl,
+              });
+            }
+          })
+      )
+    );
     if (picked.length > 0) {
       const others = files.filter((x) => x.fieldId !== field.id);
       onFilesChange([...others, ...picked]);
@@ -348,15 +384,27 @@ export function DynamicFormRenderer({
                             <p className="text-xs text-slate-500">{formatFileSize(file.size)}</p>
                           </div>
                         </div>
-                        {!readOnly ? (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveFile(files.indexOf(file))}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        ) : null}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {file.dataUrl || file.previewUrl || file.url ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(file)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-brand-700 hover:bg-brand-50 transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Lihat Dokumen
+                            </button>
+                          ) : null}
+                          {!readOnly ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFile(files.indexOf(file))}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -368,6 +416,64 @@ export function DynamicFormRenderer({
           </div>
         );
       })}
+
+      {/* Modal Preview Dokumen Pop-Up */}
+      <Modal
+        open={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.name || 'Preview Dokumen'}
+        size="xl"
+        footer={
+          <div className="flex items-center gap-2">
+            {(previewDoc?.url || previewDoc?.dataUrl || previewDoc?.previewUrl) ? (
+              <a
+                href={previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Buka di Tab Baru
+              </a>
+            ) : null}
+            <Button variant="secondary" onClick={() => setPreviewDoc(null)}>
+              Tutup
+            </Button>
+          </div>
+        }
+      >
+        {previewDoc ? (
+          (() => {
+            const src = previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl || '';
+            const isImage =
+              (previewDoc.type || '').startsWith('image/') ||
+              /\.(png|jpg|jpeg|webp|gif)$/i.test(previewDoc.name || '');
+            if (!src) {
+              return (
+                <p className="text-xs text-slate-500">
+                  Pratinjau tidak tersedia untuk file ini.
+                </p>
+              );
+            }
+            if (isImage) {
+              return (
+                <img
+                  src={src}
+                  alt={previewDoc.name}
+                  className="max-h-[65vh] mx-auto rounded-xl border border-slate-200 object-contain"
+                />
+              );
+            }
+            return (
+              <iframe
+                src={src}
+                title={previewDoc.name}
+                className="w-full h-[65vh] rounded-xl border border-slate-200 bg-slate-50"
+              />
+            );
+          })()
+        ) : null}
+      </Modal>
     </div>
   );
 }

@@ -65,7 +65,7 @@ export function PesertaDashboard({ onNavigate }) {
               Halo, {currentUser?.fullName}
             </h2>
             <p className="text-xs sm:text-sm text-white/85">
-              Bidang Studi: {currentUser?.prodi} • Fasilitator Pendamping:{' '}
+              Bidang Studi: {currentUser?.prodi} • Dosen Pendamping:{' '}
               <span className="font-bold text-white">
                 {facilitator?.fullName || 'Menunggu Plotting Admin'}
               </span>

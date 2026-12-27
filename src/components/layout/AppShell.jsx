@@ -22,7 +22,7 @@ import { getInitials } from '../../utils/geo.js';
 
 const ROLE_META = {
   admin: { label: 'Admin', icon: ShieldCheck, badge: 'bg-brand-700 text-white' },
-  fasilitator: { label: 'Fasilitator', icon: Users, badge: 'bg-sky-700 text-white' },
+  fasilitator: { label: 'Dosen', icon: Users, badge: 'bg-sky-700 text-white' },
   peserta: { label: 'Peserta', icon: GraduationCap, badge: 'bg-brand-600 text-white' },
 };
 
@@ -525,7 +525,7 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
-                    Lengkapi Email Aktif Fasilitator
+                    Lengkapi Email Aktif Dosen
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
                     Email aktif wajib diisi sebelum masuk portal agar sistem dapat mengirim
@@ -537,7 +537,7 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
               <form onSubmit={handleSaveFacilitatorEmail} className="p-6 space-y-4">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Nama Fasilitator</span>
+                    <span className="text-slate-500">Nama Dosen</span>
                     <span className="font-bold text-slate-900">{currentUser?.fullName}</span>
                   </div>
                   <div className="flex items-center justify-between">
