@@ -423,6 +423,12 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         if (!signatureOnly && res.data.pdf_file_id) {
           setPdfFileId(res.data.pdf_file_id);
         }
+        if (!signatureOnly && Array.isArray(res.data.doc_images_missing) && res.data.doc_images_missing.length > 0) {
+          pushToast(
+            `Peringatan: Gambar dokumentasi (${res.data.doc_images_missing.join(', ')}) tidak masuk ke Docs. Pastikan placeholder {{Dokumentasi}} ada di template dan file berupa gambar (PNG/JPG).`,
+            'warning'
+          );
+        }
       } else if (res && !res.ok) {
         pushToast(res.message || 'Gagal menyusun Preview PDF Asli dari Google Docs.', 'warning');
       }
@@ -460,7 +466,67 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     sigConfig.behindText,
   ]);
 
+  const validateStep1 = () => {
+    for (const field of orderedManualFields) {
+      if (field.required === false) continue;
+      if (field.type === 'file_upload') {
+        const uploaded = (manualFiles || []).filter((mf) => !mf.fieldId || mf.fieldId === field.id);
+        if (uploaded.length === 0) {
+          pushToast(`Isian wajib belum diunggah: "${field.label}"`, 'warning');
+          return false;
+        }
+        const imgFile = uploaded[0];
+        if (!imgFile.dataUrl && imgFile.size > 5 * 1024 * 1024) {
+          pushToast(
+            `Peringatan: Ukuran file "${imgFile.name}" terlalu besar (>5 MB) sehingga tidak dapat disisipkan ke Docs.`,
+            'warning'
+          );
+          return false;
+        }
+      } else {
+        const val = manualValues[field.id];
+        const empty = Array.isArray(val)
+          ? val.length === 0
+          : val === undefined || val === null || String(val).trim() === '';
+        if (empty) {
+          pushToast(`Isian wajib belum diisi: "${field.label}"`, 'warning');
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const validateStep2 = () => {
+    if (!signatureData) {
+      pushToast('Silakan buat atau unggah Tanda Tangan terlebih dahulu sebelum ke Preview Lengkap.', 'warning');
+      return false;
+    }
+    return true;
+  };
+
+  const goToStep = (targetStep) => {
+    if (targetStep <= baStep) {
+      setBaStep(targetStep);
+      return;
+    }
+    if (baStep === 1 && targetStep >= 2) {
+      if (!validateStep1()) return;
+      if (targetStep === 3 && !validateStep2()) {
+        setBaStep(2);
+        return;
+      }
+      setBaStep(targetStep);
+      return;
+    }
+    if (baStep === 2 && targetStep === 3) {
+      if (!validateStep2()) return;
+      setBaStep(3);
+    }
+  };
+
   const handlePublish = () => {
+    if (!validateStep1() || !validateStep2()) return;
     const submitTimeIso = effectiveSignedIso;
     const sched = getInduksiScheduleParts(submitTimeIso);
     const nipField = orderedManualFields.find(
@@ -620,7 +686,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
               <button
                 key={st.id}
                 type="button"
-                onClick={() => setBaStep(st.id)}
+                onClick={() => goToStep(st.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
                   baStep === st.id
                     ? 'bg-brand-600 text-white shadow-card'
@@ -685,7 +751,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
               />
 
               <div className="flex justify-end">
-                <Button icon={Eye} onClick={() => setBaStep(2)}>
+                <Button icon={Eye} onClick={() => goToStep(2)}>
                   Lanjut ke Tanda Tangan →
                 </Button>
               </div>
@@ -709,7 +775,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                       {pdfGenerating ? 'Memasang TTD...' : 'Terapkan Posisi TTD'}
                     </Button>
                   ) : null}
-                  <Button icon={Eye} onClick={() => setBaStep(3)}>
+                  <Button icon={Eye} onClick={() => goToStep(3)}>
                     Lanjut ke Preview Lengkap &amp; Kirim →
                   </Button>
                 </div>

@@ -526,11 +526,15 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     // Aktifkan hyperlink pada URL di body dokumen
     try { linkifyUrlsInSection_(body); } catch (e) {}
 
-    // Sisipkan gambar Dokumentasi full lebar halaman (proporsi asli)
+    // Sisipkan gambar Dokumentasi full lebar halaman (proporsi asli) + catat jika gagal
+    var docImagesMissing = [];
     if (Array.isArray(opts.documentation_images) && opts.documentation_images.length > 0) {
       opts.documentation_images.forEach(function (docImg) {
         try {
-          if (!docImg || !docImg.dataUrl || String(docImg.dataUrl).indexOf('base64,') < 0) return;
+          if (!docImg || !docImg.dataUrl || String(docImg.dataUrl).indexOf('base64,') < 0) {
+            docImagesMissing.push((docImg && (docImg.name || docImg.tagKey)) || 'Dokumentasi');
+            return;
+          }
           const mimeMatch = String(docImg.dataUrl).match(/^data:([^;]+);base64,/);
           const mime = mimeMatch ? mimeMatch[1] : 'image/png';
           const b64 = String(docImg.dataUrl).split('base64,')[1];
@@ -538,8 +542,13 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
           const tagPattern = docImg.tagKey
             ? '\\{\\{\\s*' + String(docImg.tagKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\}\\}'
             : '\\{\\{\\s*Dokumentasi\\s*\\}\\}';
-          insertImageAtPlaceholder_(body, tagPattern, imgBlob, 600, null, { keepAspect: true, align: 'center' });
-        } catch (e) {}
+          const ok = insertImageAtPlaceholder_(body, tagPattern, imgBlob, 600, null, { keepAspect: true, align: 'center' });
+          if (!ok) {
+            docImagesMissing.push(docImg.name || docImg.tagKey || 'Dokumentasi');
+          }
+        } catch (e) {
+          docImagesMissing.push((docImg && (docImg.name || docImg.tagKey)) || 'Dokumentasi');
+        }
       });
     } else {
       sections.forEach(function (sec) {
@@ -622,7 +631,8 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
         insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
       } catch (e) {}
     }
-    // Mitigasi agar redaksi penutup ("Demikian Berita Acara...") s/d tanda tangan & nama tidak terpisah beda halaman
+    // Mitigasi pintar: hanya sisipkan PageBreak jika sisa ruang di halaman tabel tidak muat (~155pt)
+    // sehingga jika masih muat di bawah tabel, penutup & TTD tetap berada di halaman yang sama
     try {
       const closingFound = body.findText('Demikian Berita Acara');
       if (closingFound) {
@@ -639,7 +649,24 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
               (prevChild.getType() === DocumentApp.ElementType.PARAGRAPH &&
                 prevChild.asParagraph().findElement(DocumentApp.ElementType.PAGE_BREAK) !== null);
             if (!hasPrevBreak) {
-              body.insertPageBreak(closingIdx);
+              const tables = body.getTables();
+              let lastTblRows = 0;
+              for (let ti = tables.length - 1; ti >= 0; ti--) {
+                if (body.getChildIndex(tables[ti]) < closingIdx) {
+                  lastTblRows = tables[ti].getNumRows();
+                  break;
+                }
+              }
+              if (lastTblRows > 0) {
+                const isLandscape = body.getPageWidth() > body.getPageHeight() || lastTblRows > 10;
+                const rowsPerPage = isLandscape ? 25 : 34;
+                const safeMax = isLandscape ? 14 : 23;
+                const rem = lastTblRows % rowsPerPage;
+                const needsBreak = rem === 0 || rem >= safeMax;
+                if (needsBreak) {
+                  body.insertPageBreak(closingIdx);
+                }
+              }
             }
           }
         }
@@ -665,6 +692,7 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     pdf_id: pdfFile.getId(),
     pdf_url: pdfFile.getUrl(),
     preview_url: 'https://drive.google.com/file/d/' + pdfFile.getId() + '/preview',
+    doc_images_missing: typeof docImagesMissing !== 'undefined' ? docImagesMissing : [],
   };
 }
 

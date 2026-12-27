@@ -62,17 +62,61 @@ export function DynamicFormRenderer({
         (f) =>
           new Promise((resolve) => {
             const objectUrl = URL.createObjectURL(f);
-            if (f.size <= 1.5 * 1024 * 1024) {
+            if (f.size <= 5 * 1024 * 1024) {
               const reader = new FileReader();
-              reader.onload = () =>
-                resolve({
-                  name: f.name,
-                  size: f.size,
-                  type: f.type,
-                  fieldId: field.id,
-                  previewUrl: objectUrl,
-                  dataUrl: String(reader.result || ''),
-                });
+              reader.onload = () => {
+                const rawDataUrl = String(reader.result || '');
+                if ((f.type || '').startsWith('image/') && f.size > 600 * 1024) {
+                  const img = new Image();
+                  img.onload = () => {
+                    try {
+                      const maxW = 1400;
+                      const scale = img.width > maxW ? maxW / img.width : 1;
+                      const canvas = document.createElement('canvas');
+                      canvas.width = Math.round(img.width * scale);
+                      canvas.height = Math.round(img.height * scale);
+                      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                      const compressed = canvas.toDataURL('image/jpeg', 0.82);
+                      resolve({
+                        name: f.name,
+                        size: f.size,
+                        type: 'image/jpeg',
+                        fieldId: field.id,
+                        previewUrl: objectUrl,
+                        dataUrl: compressed,
+                      });
+                    } catch {
+                      resolve({
+                        name: f.name,
+                        size: f.size,
+                        type: f.type,
+                        fieldId: field.id,
+                        previewUrl: objectUrl,
+                        dataUrl: rawDataUrl,
+                      });
+                    }
+                  };
+                  img.onerror = () =>
+                    resolve({
+                      name: f.name,
+                      size: f.size,
+                      type: f.type,
+                      fieldId: field.id,
+                      previewUrl: objectUrl,
+                      dataUrl: rawDataUrl,
+                    });
+                  img.src = rawDataUrl;
+                } else {
+                  resolve({
+                    name: f.name,
+                    size: f.size,
+                    type: f.type,
+                    fieldId: field.id,
+                    previewUrl: objectUrl,
+                    dataUrl: rawDataUrl,
+                  });
+                }
+              };
               reader.onerror = () =>
                 resolve({
                   name: f.name,
