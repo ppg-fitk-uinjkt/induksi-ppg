@@ -159,11 +159,20 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       )
     );
     const primaryKelas = plottedClasses[0] || '';
+    const cfMatch = primaryKelas
+      ? (data.classFolders || []).find(
+          (cf) =>
+            cf.induksiId === effectiveInduksiId &&
+            String(cf.kelas || '').trim().toLowerCase() === primaryKelas.toLowerCase()
+        )
+      : null;
     const directTaskFolderUrl =
+      cfMatch?.taskFolderUrl ||
       (primaryKelas && induksi?.kelasTaskUrls?.[primaryKelas]) ||
       induksi?.taskFolderUrl ||
       '';
     const directRecordingFolderUrl =
+      cfMatch?.recordingFolderUrl ||
       (primaryKelas && induksi?.kelasRecordingUrls?.[primaryKelas]) ||
       induksi?.recordingFolderUrl ||
       '';

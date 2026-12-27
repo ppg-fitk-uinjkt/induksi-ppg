@@ -26,6 +26,7 @@ var SCHEMAS_ = {
   StudiKasusSchedule: ['id', 'induksi_id', 'facilitator_id', 'paket_id', 'start_at', 'end_at', 'updated_at'],
   BATemplates: ['id', 'induksi_id', 'title', 'header_instansi', 'header_fakultas', 'doc_prefix', 'closing_text', 'extra_fields_json', 'signature_config_json', 'updated_by', 'updated_at'],
   BeritaAcara: ['id', 'template_id', 'induksi_id', 'facilitator_id', 'doc_number', 'autofill_snapshot_json', 'manual_fields_json', 'status', 'drive_file_id', 'drive_url', 'signed_at'],
+  ClassFolders: ['id', 'induksi_id', 'induksi_code', 'kelas', 'task_folder_id', 'task_folder_url', 'recording_folder_id', 'recording_folder_url', 'updated_at'],
   Settings: ['key', 'value_json', 'updated_at'],
 };
 
@@ -175,19 +176,35 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
   const mainFolders = [adminFolder, absensiFolder, tasksFolder, baFolder, docsFolder];
   const kelasTaskUrls = {};
   const kelasRecordingUrls = {};
+  const kelasFolders = [];
   classes.forEach(function (kelasName) {
     const cleanKelas = String(kelasName || '').trim();
     if (!cleanKelas) return;
+    let tId = '';
+    let tUrl = '';
+    let rId = '';
+    let rUrl = '';
     mainFolders.forEach(function (parent, idx) {
       const sub = getOrCreateFolder_(parent, cleanKelas);
       if (idx === 2) {
         shareFolderView_(sub);
-        kelasTaskUrls[cleanKelas] = sub.getUrl();
+        tId = sub.getId();
+        tUrl = sub.getUrl();
+        kelasTaskUrls[cleanKelas] = tUrl;
       }
       if (idx === 4) {
         shareFolderView_(sub);
-        kelasRecordingUrls[cleanKelas] = sub.getUrl();
+        rId = sub.getId();
+        rUrl = sub.getUrl();
+        kelasRecordingUrls[cleanKelas] = rUrl;
       }
+    });
+    kelasFolders.push({
+      kelas: cleanKelas,
+      task_folder_id: tId,
+      task_folder_url: tUrl,
+      recording_folder_id: rId,
+      recording_folder_url: rUrl,
     });
   });
 
@@ -201,6 +218,7 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
     recording_folder_url: docsFolder.getUrl(),
     kelas_task_urls: kelasTaskUrls,
     kelas_recording_urls: kelasRecordingUrls,
+    kelas_folders: kelasFolders,
   };
 }
 
@@ -999,7 +1017,29 @@ function pullAllDatabase_() {
     };
   });
 
+  const classFolders = readSheetObjects_('ClassFolders').map(function (r) {
+    return {
+      id: r.id,
+      induksiId: r.induksi_id,
+      induksiCode: r.induksi_code || '',
+      kelas: String(r.kelas || '').trim(),
+      taskFolderId: r.task_folder_id || '',
+      taskFolderUrl: r.task_folder_url || '',
+      recordingFolderId: r.recording_folder_id || '',
+      recordingFolderUrl: r.recording_folder_url || '',
+      updatedAt: r.updated_at || '',
+    };
+  });
+
   const induksiList = readSheetObjects_('Induksi').map(function (r) {
+    const kTask = safeParse(r.kelas_task_urls_json, {});
+    const kRec = safeParse(r.kelas_recording_urls_json, {});
+    classFolders.forEach(function (cf) {
+      if (cf.induksiId === r.id && cf.kelas) {
+        if (cf.taskFolderUrl) kTask[cf.kelas] = cf.taskFolderUrl;
+        if (cf.recordingFolderUrl) kRec[cf.kelas] = cf.recordingFolderUrl;
+      }
+    });
     return {
       id: r.id,
       code: r.code,
@@ -1015,8 +1055,8 @@ function pullAllDatabase_() {
       baReporterScheme: r.ba_reporter_scheme || 'inherit',
       taskFolderUrl: r.task_folder_url || '',
       recordingFolderUrl: r.recording_folder_url || '',
-      kelasTaskUrls: safeParse(r.kelas_task_urls_json, {}),
-      kelasRecordingUrls: safeParse(r.kelas_recording_urls_json, {}),
+      kelasTaskUrls: kTask,
+      kelasRecordingUrls: kRec,
       driveFolderId: r.drive_folder_id || '',
       tasksFolderId: r.tasks_folder_id || '',
       baFolderId: r.ba_folder_id || '',
@@ -1161,6 +1201,7 @@ function pullAllDatabase_() {
     studiKasusBank: studiKasusBank,
     studiKasusSchedules: studiKasusSchedules,
     beritaAcara: beritaAcara,
+    classFolders: classFolders,
     siteSettings: driveSiteSettings || settingsMap.siteSettings || null,
     baTemplate: driveBaTemplate || settingsMap.baTemplate || null,
     baTemplatesByInduksi: driveBaByInduksi || settingsMap.baTemplatesByInduksi || null,
@@ -1252,6 +1293,7 @@ function resetAllDatabase_(keepAdminUser) {
     'StudiKasusBank',
     'StudiKasusSchedule',
     'BeritaAcara',
+    'ClassFolders',
   ];
   let clearedCount = 0;
   sheetsToClear.forEach(function (name) {
@@ -1538,7 +1580,24 @@ function doPost(e) {
       }
       case 'induksi.createFolders': {
         const folders = ensureInduksiFolders_(payload.code, payload.title, payload.classes || []);
-        return jsonResponse_(true, 'Struktur folder sesi Induksi dibuat', folders);
+        if (payload.induksi_id && Array.isArray(folders.kelas_folders) && folders.kelas_folders.length > 0) {
+          const now = nowWibIso_();
+          const cfRecords = folders.kelas_folders.map(function (kf) {
+            return {
+              id: payload.induksi_id + '__' + kf.kelas,
+              induksi_id: payload.induksi_id,
+              induksi_code: payload.code || '',
+              kelas: kf.kelas,
+              task_folder_id: kf.task_folder_id || '',
+              task_folder_url: kf.task_folder_url || '',
+              recording_folder_id: kf.recording_folder_id || '',
+              recording_folder_url: kf.recording_folder_url || '',
+              updated_at: now,
+            };
+          });
+          upsertBatchRows_('ClassFolders', 'id', cfRecords);
+        }
+        return jsonResponse_(true, 'Struktur folder sesi Induksi dibuat & direkam per kelas', folders);
       }
       case 'plotting.ensureParticipantFolder': {
         const id = ensureParticipantFolder_(payload.tasks_folder_id, payload.account_no, payload.full_name, payload.kelas);

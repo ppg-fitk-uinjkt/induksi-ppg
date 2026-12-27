@@ -107,6 +107,7 @@ export function AppProvider({ children }) {
               studiKasusBank: res.data.studiKasusBank || [],
               studiKasusSchedules: res.data.studiKasusSchedules || [],
               beritaAcara: res.data.beritaAcara || [],
+              classFolders: res.data.classFolders || [],
               emailOutbox:
                 (res.data.beritaAcara || []).length === 0
                   ? []
@@ -694,6 +695,7 @@ export function AppProvider({ children }) {
           )
         );
         const res = await callGasApi('induksi.createFolders', {
+          induksi_id: induksiObj.id,
           code: induksiObj.code,
           title: induksiObj.title || induksiObj.code,
           classes,
