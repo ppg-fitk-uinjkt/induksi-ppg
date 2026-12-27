@@ -725,7 +725,7 @@ export function AppProvider({ children }) {
           record: toInduksiRecord(enriched),
         });
 
-        // Buat folder masing-masing peserta di dalam 03_Tugas_Mahasiswa/<Kelas>
+        // Buat & validasi folder masing-masing peserta di dalam 03_Tugas_Mahasiswa/<Kelas> secara bertahap (chunk 25)
         if (enriched.tasksFolderId && plotsToProvision.length > 0) {
           const items = plotsToProvision
             .map((p) => {
@@ -737,46 +737,62 @@ export function AppProvider({ children }) {
                 account_no: u.accountNo,
                 full_name: u.fullName,
                 kelas: (u.kelas || '').trim() || 'Umum',
+                existing_folder_id: p.participantFolderId || '',
               };
             })
             .filter(Boolean);
 
-          if (items.length > 0) {
+          const folderByPlotId = new Map();
+          const CHUNK_SIZE = 25;
+          for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+            const chunk = items.slice(i, i + CHUNK_SIZE);
             const pRes = await callGasApi('plotting.ensureFoldersBatch', {
               tasks_folder_id: enriched.tasksFolderId,
-              items,
+              items: chunk,
             });
             if (pRes?.ok && Array.isArray(pRes?.data?.folders)) {
-              const folderByPlotId = new Map(
-                pRes.data.folders.map((f) => [f.id, f.participant_folder_id])
-              );
-              const updatedPlots = plotsToProvision.map((p) => ({
-                ...p,
-                participantFolderId: folderByPlotId.get(p.id) || p.participantFolderId || '',
-              }));
-              setData((prev) => ({
-                ...prev,
-                plotting: prev.plotting.map((p) =>
-                  folderByPlotId.has(p.id)
-                    ? { ...p, participantFolderId: folderByPlotId.get(p.id) }
-                    : p
-                ),
-              }));
-              await callGasApi('entity.upsertBatch', {
-                sheet: 'Plotting',
-                keyCol: 'id',
-                records: updatedPlots.map((p) => ({
-                  id: p.id,
-                  induksi_id: p.induksiId,
-                  facilitator_id: p.facilitatorId,
-                  participant_id: p.participantId,
-                  is_ketua_kelas: data.ketuaKelasByInduksi?.[enriched.id] === p.participantId,
-                  participant_folder_id: p.participantFolderId || '',
-                  assigned_at: p.assignedAt || nowWibIso(),
-                  assigned_by: p.assignedBy || currentUser?.id || 'adm-1',
-                })),
+              pRes.data.folders.forEach((f) => {
+                if (f.id && f.participant_folder_id) {
+                  folderByPlotId.set(f.id, f.participant_folder_id);
+                }
               });
             }
+          }
+
+          if (folderByPlotId.size > 0) {
+            const updatedPlots = plotsToProvision.map((p) => ({
+              ...p,
+              participantFolderId: folderByPlotId.get(p.id) || p.participantFolderId || '',
+            }));
+            setData((prev) => ({
+              ...prev,
+              plotting: prev.plotting.map((p) =>
+                folderByPlotId.has(p.id)
+                  ? { ...p, participantFolderId: folderByPlotId.get(p.id) }
+                  : p
+              ),
+            }));
+            await callGasApi('entity.upsertBatch', {
+              sheet: 'Plotting',
+              keyCol: 'id',
+              records: updatedPlots.map((p) => ({
+                id: p.id,
+                induksi_id: p.induksiId,
+                facilitator_id: p.facilitatorId,
+                participant_id: p.participantId,
+                is_ketua_kelas: data.ketuaKelasByInduksi?.[enriched.id] === p.participantId,
+                participant_folder_id: p.participantFolderId || '',
+                assigned_at: p.assignedAt || nowWibIso(),
+                assigned_by: p.assignedBy || currentUser?.id || 'adm-1',
+              })),
+            });
+          }
+
+          if (folderByPlotId.size < items.length) {
+            pushToast(
+              `Peringatan: ${folderByPlotId.size} dari ${items.length} folder peserta tervalidasi. Silakan klik Sinkron ulang jika belum lengkap.`,
+              'warning'
+            );
           }
         }
 

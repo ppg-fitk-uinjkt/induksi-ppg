@@ -226,8 +226,8 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
 function ensureParticipantFolder_(tasksFolderId, accountNo, fullName, kelasName) {
   const tasksFolder = DriveApp.getFolderById(tasksFolderId);
   const cleanKelas = String(kelasName || '').trim();
-  const targetParent = cleanKelas ? getOrCreateFolder_(tasksFolder, cleanKelas) : tasksFolder;
-  const folderName = accountNo + ' - ' + fullName;
+  const targetParent = cleanKelas ? shareFolderView_(getOrCreateFolder_(tasksFolder, cleanKelas)) : tasksFolder;
+  const folderName = String(accountNo || '').trim() + ' - ' + String(fullName || '').trim();
   const pFolder = getOrCreateFolder_(targetParent, folderName);
   return pFolder.getId();
 }
@@ -243,16 +243,38 @@ function ensurePlottingFoldersBatch_(payload) {
   const results = [];
   items.forEach(function (it) {
     const cleanKelas = String(it.kelas || 'Umum').trim() || 'Umum';
+    const cleanAcc = String(it.account_no || '').trim();
+    const cleanName = String(it.full_name || '').trim();
+    const folderName = (cleanAcc && cleanName) ? (cleanAcc + ' - ' + cleanName) : (cleanAcc || cleanName || String(it.participant_id || 'Peserta'));
+
     if (!kelasFolderCache[cleanKelas]) {
-      kelasFolderCache[cleanKelas] = getOrCreateFolder_(tasksFolder, cleanKelas);
+      kelasFolderCache[cleanKelas] = shareFolderView_(getOrCreateFolder_(tasksFolder, cleanKelas));
     }
-    const folderName = String(it.account_no || '') + ' - ' + String(it.full_name || '');
-    const pFolder = getOrCreateFolder_(kelasFolderCache[cleanKelas], folderName);
+
+    let pFolder = null;
+    if (it.existing_folder_id) {
+      try {
+        const existing = DriveApp.getFolderById(it.existing_folder_id);
+        if (!existing.isTrashed()) {
+          if (existing.getName() !== folderName) {
+            existing.setName(folderName);
+          }
+          pFolder = existing;
+        }
+      } catch (e) {
+        pFolder = null;
+      }
+    }
+    if (!pFolder) {
+      pFolder = getOrCreateFolder_(kelasFolderCache[cleanKelas], folderName);
+    }
+
     results.push({
       id: it.plotting_id,
       participant_id: it.participant_id,
       participant_folder_id: pFolder.getId(),
       participant_folder_url: pFolder.getUrl(),
+      folder_name: pFolder.getName(),
     });
   });
   return { count: results.length, folders: results };
