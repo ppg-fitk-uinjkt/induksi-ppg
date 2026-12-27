@@ -72,52 +72,6 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const [previewBA, setPreviewBA] = useState(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfGenerating, setPdfGenerating] = useState(false);
-
-  const handleGeneratePdfPreview = async () => {
-    if (!effectiveTemplate?.sourceDocId || !getGasUrl()) return;
-    setPdfGenerating(true);
-    try {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const baseVerify = data.siteSettings?.verificationBaseUrl?.trim()
-        ? `${data.siteSettings.verificationBaseUrl.replace(/\/$/, '')}${
-            data.siteSettings.verificationBaseUrl.includes('?') ? '&' : '?verify='
-          }`
-        : `${origin}/?verify=`;
-      const res = await callGasApi('ba.generateFromTemplate', {
-        template_doc_id: effectiveTemplate.sourceDocId,
-        ba_folder_id: selectedInduksi?.baFolderId || '',
-        output_name: `Preview_BA_${selectedInduksi?.code || 'Induksi'}_${Date.now()}`,
-        replacements: valueMap,
-        signature_base64: signatureData || '',
-        sig_width_px: sigConfig.widthPx || 160,
-        sig_height_px: sigConfig.heightPx || 72,
-        sig_align: sigConfig.align || 'center',
-        sig_offset_x: sigConfig.offsetX || 0,
-        sig_offset_y: sigConfig.offsetY || 0,
-        verification_url: `${baseVerify}${encodeURIComponent(liveMirrorBA.docNumber || '')}`,
-        peserta_rows: liveMirrorBA.autoSnapshot?.pesertaRows || [],
-        task_rows: liveMirrorBA.autoSnapshot?.taskRows || [],
-      });
-      if (res?.ok && res?.data?.preview_url) {
-        setPdfPreviewUrl(res.data.preview_url);
-      } else if (res && !res.ok) {
-        pushToast(res.message || 'Gagal menyusun Preview PDF Asli dari Google Docs.', 'warning');
-      }
-    } catch (err) {
-      pushToast(`Gagal menyusun Preview PDF Asli: ${err?.message || 'Cek koneksi GAS'}`, 'warning');
-    } finally {
-      setPdfGenerating(false);
-    }
-  };
-
-  useEffect(() => {
-    if (baStep !== 4 && pdfPreviewUrl) {
-      setPdfPreviewUrl('');
-    }
-    if (baStep === 4 && effectiveTemplate?.sourceDocId && getGasUrl()) {
-      handleGeneratePdfPreview();
-    }
-  }, [baStep]);
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
@@ -337,6 +291,94 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     facilitatorSignature: signatureData,
     signatureConfig: sigConfig,
   };
+
+  const handleGeneratePdfPreview = async () => {
+    if (!effectiveTemplate?.sourceDocId || !getGasUrl()) return;
+    setPdfGenerating(true);
+    try {
+      const sessionObj = data.induksiList.find((s) => s.id === effectiveInduksiId);
+      const sched = getInduksiScheduleParts(effectiveSignedIso);
+      const nipField = (effectiveTemplate.extraFields || []).find(
+        (f) => f.tagKey?.toLowerCase() === 'nip fasilitator' || f.tagKey?.toLowerCase() === 'nip dosen'
+      );
+      const nipVal = (nipField && manualValues[nipField.id]) || manualValues['ba-f-nip'] || '-';
+      const previewValueMap = {
+        'Nomor Surat': draftDocNumber,
+        Hari: sched.hari,
+        'Hari Pelaksanaan': sched.hari,
+        Tanggal: sched.tanggal,
+        'Tanggal Pelaksanaan': sched.tanggal,
+        Bulan: sched.bulan,
+        'Bulan Pelaksanaan': sched.bulan,
+        Tahun: sched.tahun,
+        'Tahun Pelaksanaan': sched.tahun,
+        'Hari, Tanggal': sched.hariTanggal,
+        'Hari, Tanggal Pelaksanaan': sched.hariTanggal,
+        Waktu: execTime,
+        Durasi: execDuration,
+        'Bidang Studi': currentSnapshot.bidangStudi,
+        Fasilitator: currentSnapshot.facilitatorName,
+        Dosen: currentSnapshot.facilitatorName,
+        'Nama Fasilitator': currentSnapshot.facilitatorName,
+        'Nama Dosen': currentSnapshot.facilitatorName,
+        'NIP Fasilitator': nipVal,
+        'NIP Dosen': nipVal,
+        'Link Folder Tugas': currentSnapshot.taskFolderUrl,
+        'Link Rekaman': currentSnapshot.recordingFolderUrl,
+      };
+      (effectiveTemplate.extraFields || []).forEach((f) => {
+        if (f.tagKey && manualValues[f.id] !== undefined) {
+          previewValueMap[f.tagKey] = manualValues[f.id];
+        }
+      });
+      Object.entries(effectiveTemplate.placeholderMappings || {}).forEach(([tagKey, cfg]) => {
+        if (cfg?.source === 'system' && cfg?.systemField && previewValueMap[cfg.systemField] !== undefined) {
+          previewValueMap[tagKey] = previewValueMap[cfg.systemField];
+        }
+      });
+
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const baseVerify = data.siteSettings?.verificationBaseUrl?.trim()
+        ? `${data.siteSettings.verificationBaseUrl.replace(/\/$/, '')}${
+            data.siteSettings.verificationBaseUrl.includes('?') ? '&' : '?verify='
+          }`
+        : `${origin}/?verify=`;
+
+      const res = await callGasApi('ba.generateFromTemplate', {
+        template_doc_id: effectiveTemplate.sourceDocId,
+        ba_folder_id: sessionObj?.baFolderId || '',
+        output_name: `Preview_BA_${sessionObj?.code || 'Induksi'}_${Date.now()}`,
+        replacements: previewValueMap,
+        signature_base64: signatureData || '',
+        sig_width_px: sigConfig.widthPx || 160,
+        sig_height_px: sigConfig.heightPx || 72,
+        sig_align: sigConfig.align || 'center',
+        sig_offset_x: sigConfig.offsetX || 0,
+        sig_offset_y: sigConfig.offsetY || 0,
+        verification_url: `${baseVerify}${encodeURIComponent(liveMirrorBA.docNumber || '')}`,
+        peserta_rows: liveMirrorBA.autoSnapshot?.pesertaRows || [],
+        task_rows: liveMirrorBA.autoSnapshot?.taskRows || [],
+      });
+      if (res?.ok && res?.data?.preview_url) {
+        setPdfPreviewUrl(res.data.preview_url);
+      } else if (res && !res.ok) {
+        pushToast(res.message || 'Gagal menyusun Preview PDF Asli dari Google Docs.', 'warning');
+      }
+    } catch (err) {
+      pushToast(`Gagal menyusun Preview PDF Asli: ${err?.message || 'Cek koneksi GAS'}`, 'warning');
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (baStep !== 4 && pdfPreviewUrl) {
+      setPdfPreviewUrl('');
+    }
+    if (baStep === 4 && effectiveTemplate?.sourceDocId && getGasUrl()) {
+      handleGeneratePdfPreview();
+    }
+  }, [baStep]);
 
   const handlePublish = () => {
     const submitTimeIso = effectiveSignedIso;
