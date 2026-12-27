@@ -87,7 +87,7 @@ export function FasilitatorAttendance({ induksiId }) {
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">Presensi Peserta Bimbingan</h2>
           <p className="text-sm text-slate-500">
-            Mengikuti pengaturan mode presensi dari Admin (Presensi Mandiri atau Oleh Fasilitator berdasarkan plotting).
+            Catat kehadiran seluruh peserta yang telah diplotting kepada Anda pada sesi ini.
           </p>
         </div>
         <select
@@ -100,7 +100,7 @@ export function FasilitatorAttendance({ induksiId }) {
           ) : (
             activeSessions.map((ind) => (
               <option key={ind.id} value={ind.id}>
-                {ind.code} — {ind.attendanceMode === 'gps' ? 'Presensi Mandiri' : 'Oleh Fasilitator'}
+                {ind.code} — {ind.title}
               </option>
             ))
           )}

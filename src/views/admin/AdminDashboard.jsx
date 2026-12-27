@@ -70,7 +70,7 @@ export function AdminDashboard({ onNavigate }) {
 
   // Data grafik aktivitas dinamis berdasarkan state aktual
   const chartPoints = [
-    { label: 'Fas', value: fasilitatorList.length },
+    { label: 'Dosen', value: fasilitatorList.length },
     { label: 'WOS', value: pesertaList.length },
     { label: 'Sesi', value: totalSessions },
     { label: 'Plot', value: data.plotting.length },
@@ -85,8 +85,8 @@ export function AdminDashboard({ onNavigate }) {
       sesi.id,
       { status: nextStatus },
       nextStatus === 'open'
-        ? `${sesi.code} diaktifkan — Fasilitator & Peserta kini dapat mengakses.`
-        : `${sesi.code} dinonaktifkan — dikunci sementara untuk Fasilitator & Peserta.`
+        ? `${sesi.code} diaktifkan — Dosen & Peserta kini dapat mengakses.`
+        : `${sesi.code} dinonaktifkan — dikunci sementara untuk Dosen & Peserta.`
     );
   };
 
@@ -109,7 +109,7 @@ export function AdminDashboard({ onNavigate }) {
               </h2>
               <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
                 Urutan persiapan Admin baru: siapkan <strong>Peserta</strong>, buat akun{' '}
-                <strong>Fasilitator</strong>, buka <strong>Sesi Induksi</strong>, lalu lakukan{' '}
+                <strong>Dosen</strong>, buka <strong>Sesi Induksi</strong>, lalu lakukan{' '}
                 <strong>Plotting Peserta per sesi</strong>.
               </p>
               <div className="pt-1 flex flex-wrap gap-2.5">

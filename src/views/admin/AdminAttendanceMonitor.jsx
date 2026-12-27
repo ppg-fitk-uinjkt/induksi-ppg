@@ -86,10 +86,10 @@ export function AdminAttendanceMonitor() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">
-            Monitor Presensi (Semua Sesi &amp; Fasilitator)
+            Monitor Presensi (Semua Sesi &amp; Dosen)
           </h2>
           <p className="text-sm text-slate-500">
-            Pantau status kehadiran real-time seluruh peserta baik mode Presensi Mandiri maupun Oleh Fasilitator.
+            Pantau status kehadiran real-time seluruh peserta yang dicatat oleh Dosen pendamping.
           </p>
         </div>
         <Button

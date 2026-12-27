@@ -55,7 +55,7 @@ export function AdminBAMonitoring() {
           Monitoring &amp; Rekap Berita Acara
         </h2>
         <p className="text-sm text-slate-500">
-          Rekap seluruh Berita Acara yang sudah terbit dari kelas &amp; fasilitator mana saja, beserta status pengiriman otomatis ke email Fasilitator.
+          Rekap seluruh Berita Acara yang sudah terbit dari kelas &amp; Dosen mana saja, beserta status pengiriman otomatis ke email Dosen.
         </p>
       </div>
 
@@ -67,7 +67,7 @@ export function AdminBAMonitoring() {
           tone="brand"
         />
         <StatCard
-          label="Terkirim ke Email Fasilitator"
+          label="Terkirim ke Email Dosen"
           value={sentEmailCount}
           helper={`${emailOutbox.length} total log email`}
           icon={Mail}
@@ -75,7 +75,7 @@ export function AdminBAMonitoring() {
           delay={0.05}
         />
         <StatCard
-          label="Fasilitator Terdaftar"
+          label="Dosen Terdaftar"
           value={facilitators.length}
           icon={Users}
           tone="neutral"
@@ -86,7 +86,7 @@ export function AdminBAMonitoring() {
       <Card className="space-y-4">
         <CardHeader
           title={`Rekap Berita Acara (${filteredBAs.length})`}
-          description="Menampilkan kelas/kelompok, fasilitator pendamping, pembuat BA, serta status email notifikasi."
+          description="Menampilkan kelas/kelompok, Dosen pendamping, pembuat BA, serta status email notifikasi."
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
@@ -94,7 +94,7 @@ export function AdminBAMonitoring() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari nomor surat, fasilitator, kelas..."
+              placeholder="Cari nomor surat, Dosen, kelas..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full h-10 pl-9 pr-3 text-xs rounded-xl border border-slate-200 bg-white"
@@ -106,7 +106,7 @@ export function AdminBAMonitoring() {
             onChange={(e) => setFilterFasilitator(e.target.value)}
             className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
           >
-            <option value="all">Semua Fasilitator</option>
+            <option value="all">Semua Dosen</option>
             {facilitators.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.fullName}

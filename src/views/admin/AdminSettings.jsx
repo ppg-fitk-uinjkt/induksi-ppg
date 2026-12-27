@@ -238,7 +238,7 @@ export function AdminSettings() {
                 {
                   key: 'both',
                   title: 'Keduanya',
-                  desc: 'Baik Fasilitator maupun Ketua Kelas dapat membuat BA.',
+                  desc: 'Baik Dosen maupun Ketua Kelas dapat membuat BA.',
                   icon: Users,
                 },
               ].map((opt) => {

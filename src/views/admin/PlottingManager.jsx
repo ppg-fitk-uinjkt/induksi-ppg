@@ -108,7 +108,7 @@ export function PlottingManager() {
     return (
       <div className="space-y-6">
         <div>
-          <h2 className="text-lg font-extrabold text-slate-900">Plotting Fasilitator &amp; Peserta</h2>
+          <h2 className="text-lg font-extrabold text-slate-900">Plotting Dosen &amp; Peserta</h2>
           <p className="text-sm text-slate-500">
             Tentukan siapa yang mendampingi setiap peserta pada masing-masing sesi Induksi.
           </p>
@@ -116,7 +116,7 @@ export function PlottingManager() {
         <EmptyState
           icon={Users}
           title="Prasyarat plotting belum lengkap"
-          description={`Saat ini tersedia: ${fasilitatorList.length} Fasilitator, ${pesertaList.length} Peserta (WOS), dan ${data.induksiList.length} Sesi Induksi. Buat akun Fasilitator, tarik data mahasiswa dari Web Of Services, dan buat minimal 1 sesi Induksi terlebih dahulu.`}
+          description={`Saat ini tersedia: ${fasilitatorList.length} Dosen, ${pesertaList.length} Peserta, dan ${data.induksiList.length} Sesi Induksi. Buat akun Dosen, impor data peserta, dan buat minimal 1 sesi Induksi terlebih dahulu.`}
         />
       </div>
     );
@@ -126,9 +126,9 @@ export function PlottingManager() {
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold text-slate-900">Plotting Fasilitator &amp; Peserta</h2>
+          <h2 className="text-lg font-extrabold text-slate-900">Plotting Dosen &amp; Peserta</h2>
           <p className="text-sm text-slate-500">
-            Plot manual atau gunakan <strong>Template Excel (.xlsx)</strong> yang tertanam Kode Induksi &amp; Kode Fasilitator dari sistem.
+            Plot manual atau gunakan <strong>Template Excel (.xlsx)</strong> yang tertanam Kode Induksi &amp; Kode Dosen dari sistem.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

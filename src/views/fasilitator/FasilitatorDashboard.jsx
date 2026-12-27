@@ -109,7 +109,7 @@ export function FasilitatorDashboard({ onNavigate }) {
         <StatCard
           label="Sudah Hadir"
           value={`${hadirCount} / ${myPlots.length}`}
-          helper={`Mode: ${currentInduksi?.attendanceMode === 'gps' ? 'GPS Mandiri' : 'Fasilitator'}`}
+          helper="Presensi oleh Dosen"
           icon={CheckCircle2}
           tone="brand"
           delay={0.05}
