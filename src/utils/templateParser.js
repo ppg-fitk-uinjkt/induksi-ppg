@@ -23,6 +23,10 @@ export const AUTOFILL_VARIABLE_META = {
   'Nama Fasilitator': 'Nama lengkap Fasilitator dari sistem',
   'NIP Fasilitator': 'Diisi manual di Berita Acara oleh Fasilitator',
   'QR Code': 'QR Code otomatis menuju Laman Keabsahan Dokumen',
+  'Tanda Tangan': 'Tanda Tangan digital otomatis dari Step Tanda Tangan',
+  'Tanda Tangan Dosen': 'Tanda Tangan digital otomatis dari Step Tanda Tangan',
+  TTD: 'Tanda Tangan digital otomatis dari Step Tanda Tangan',
+  'TTD Dosen': 'Tanda Tangan digital otomatis dari Step Tanda Tangan',
 };
 
 const AUTOFILL_LOWER_MAP = new Map(

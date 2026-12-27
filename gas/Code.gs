@@ -298,7 +298,7 @@ function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, height
   return true;
 }
 
-function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows) {
+function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt, centerCols) {
   const found = body.findText(tagRegexStr);
   if (!found) return false;
   const el = found.getElement();
@@ -307,10 +307,43 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows) {
   el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
   const tableData = [headers].concat(rows && rows.length > 0 ? rows : [headers.map(function () { return '-'; })]);
   const table = idx >= 0 ? body.insertTable(idx + 1, tableData) : body.appendTable(tableData);
+  const centerSet = {};
+  (centerCols || []).forEach(function (ci) { centerSet[ci] = true; });
   try {
-    const headerRow = table.getRow(0);
-    for (let c = 0; c < headerRow.getNumCells(); c++) {
-      headerRow.getCell(c).setBackgroundColor('#f1f5f9').editAsText().setBold(true);
+    table.setBorderWidth(0.5);
+    table.setBorderColor('#94a3b8');
+    if (Array.isArray(colWidthsPt)) {
+      for (let c = 0; c < colWidthsPt.length && c < headers.length; c++) {
+        table.setColumnWidth(c, colWidthsPt[c]);
+      }
+    }
+    const numRows = table.getNumRows();
+    for (let r = 0; r < numRows; r++) {
+      const row = table.getRow(r);
+      const isHdr = r === 0;
+      for (let c = 0; c < row.getNumCells(); c++) {
+        const cell = row.getCell(c);
+        cell.setPaddingTop(2.5);
+        cell.setPaddingBottom(2.5);
+        cell.setPaddingLeft(3.5);
+        cell.setPaddingRight(3.5);
+        cell.setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
+        if (isHdr) cell.setBackgroundColor('#f1f5f9');
+        const txt = cell.editAsText();
+        txt.setFontSize(8.5);
+        if (isHdr) txt.setBold(true);
+        const childP = cell.getChild(0);
+        if (childP && childP.getType() === DocumentApp.ElementType.PARAGRAPH) {
+          childP.asParagraph().setSpacingBefore(0);
+          childP.asParagraph().setSpacingAfter(0);
+          childP.asParagraph().setLineSpacing(1.05);
+          if (isHdr || centerSet[c]) {
+            childP.asParagraph().setAlignment(
+              centerSet[c] ? DocumentApp.HorizontalAlignment.CENTER : DocumentApp.HorizontalAlignment.LEFT
+            );
+          }
+        }
+      }
     }
   } catch (e) {}
   return true;
@@ -402,7 +435,21 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
   if (header) sections.push(header);
   if (footer) sections.push(footer);
 
+  const reservedVisualTags = {
+    'tanda tangan': true,
+    'tanda tangan dosen': true,
+    'tanda tangan fasilitator': true,
+    'ttd': true,
+    'ttd dosen': true,
+    'ttd fasilitator': true,
+    'qr code': true,
+    'data presensi': true,
+    'data tugas': true,
+    'rekapitulasi nilai': true,
+  };
+
   Object.keys(replacements || {}).forEach(function (key) {
+    if (reservedVisualTags[String(key || '').trim().toLowerCase()]) return;
     const val =
       replacements[key] === undefined || replacements[key] === null ? '-' : String(replacements[key]);
     const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -447,17 +494,24 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     } catch (e) {}
   }
 
-  // Sisipkan Tabel {{Data Presensi}} jika disediakan
+  // Sisipkan Tabel {{Data Presensi}} jika disediakan (kolom press, hanya Nama yang wrap)
   if (Array.isArray(opts.peserta_rows)) {
     try {
       const pRows = opts.peserta_rows.map(function (r, idx) {
         return [String(idx + 1), String(r.accountNo || '-'), String(r.nim || r.accountNo || '-'), String(r.fullName || '-'), String(r.status || '-')];
       });
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Presensi\\s*\\}\\}', ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Keterangan'], pRows);
+      insertTableAtPlaceholder_(
+        body,
+        '\\{\\{\\s*Data Presensi\\s*\\}\\}',
+        ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Keterangan'],
+        pRows,
+        [24, 96, 76, 178, 76],
+        [0]
+      );
     } catch (e) {}
   }
 
-  // Sisipkan Tabel {{Data Tugas}} / {{Rekapitulasi Nilai}} jika disediakan
+  // Sisipkan Tabel {{Data Tugas}} / {{Rekapitulasi Nilai}} jika disediakan (kolom press)
   if (Array.isArray(opts.task_rows)) {
     try {
       const tRows = opts.task_rows.map(function (r, idx) {
@@ -472,8 +526,9 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
         ];
       });
       const headers = ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Bidang Studi', 'Status', 'Nilai Akhir'];
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows);
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows);
+      const taskWidths = [22, 82, 66, 118, 72, 54, 44];
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6]);
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6]);
     } catch (e) {}
   }
 
@@ -482,6 +537,10 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
   const pdfFile = targetFolder.createFile(pdfBlob);
   try {
     pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {}
+  // Hapus file Google Docs mentah sementara ke Trash/Sampah setelah PDF berhasil dibuat
+  try {
+    copy.setTrashed(true);
   } catch (e) {}
 
   return {

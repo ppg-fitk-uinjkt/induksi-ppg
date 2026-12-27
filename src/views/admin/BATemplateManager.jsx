@@ -64,6 +64,7 @@ const SYSTEM_HEADER_OPTIONS = [
   { key: 'Data Tugas', label: 'Tabel Data Tugas & Nilai' },
   { key: 'Rekapitulasi Nilai', label: 'Tabel Rekapitulasi Nilai Rata-Rata' },
   { key: 'QR Code', label: 'QR Code Verifikasi Keabsahan' },
+  { key: 'Tanda Tangan', label: 'Tanda Tangan Digital (Dari Step Tanda Tangan)' },
 ];
 
 const SYSTEM_KEYS_LOWER = new Map(
