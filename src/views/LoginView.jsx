@@ -4,14 +4,8 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
-  MapPin,
-  FolderTree,
-  FileSpreadsheet,
-  KeyRound,
-  Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
-import { getGasUrl } from '../utils/gasClient.js';
 import { Button } from '../components/ui/Button.jsx';
 
 export function LoginView() {
@@ -21,8 +15,6 @@ export function LoginView() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  const gasConnected = Boolean(getGasUrl());
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -57,58 +49,9 @@ export function LoginView() {
                 {data.siteSettings?.appName || 'Portal Web Induksi PPG'}
               </h1>
               <p className="text-sm sm:text-base text-white/85 leading-relaxed">
-                Portal terpadu pelaksanaan kegiatan Induksi: manajemen Fasilitator, integrasi
-                <strong> Web Of Services</strong>, presensi, penugasan terstruktur, hingga
-                penerbitan Berita Acara ber-QR Code.
+                Portal terpadu pelaksanaan kegiatan Induksi PPG FITK UIN Syarif Hidayatullah Jakarta.
               </p>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              {[
-                {
-                  icon: Users,
-                  title: 'Plotting Terpusat',
-                  desc: 'Pemetaan fasilitator, ketua kelas, dan peserta per sesi Induksi.',
-                },
-                {
-                  icon: KeyRound,
-                  title: 'Integrasi WOS (SHA-256)',
-                  desc: 'Sinkronisasi data mahasiswa langsung dari Web Induk.',
-                },
-                {
-                  icon: MapPin,
-                  title: 'Presensi Dual-Mode',
-                  desc: 'Presensi mandiri berbasis lokasi atau oleh fasilitator.',
-                },
-                {
-                  icon: FolderTree,
-                  title: 'Arsip Drive & Berita Acara',
-                  desc: 'Rekap nilai otomatis dan verifikasi QR Code.',
-                },
-              ].map((feat) => {
-                const Icon = feat.icon;
-                return (
-                  <div
-                    key={feat.title}
-                    className="p-4 rounded-2xl bg-white/10 border border-white/15 space-y-1.5"
-                  >
-                    <Icon className="w-5 h-5 text-white" />
-                    <p className="text-sm font-bold text-white">{feat.title}</p>
-                    <p className="text-xs text-white/80 leading-relaxed">{feat.desc}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="relative z-10 pt-8 flex flex-wrap items-center gap-3 text-xs text-white/85 font-medium">
-            <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/10 inline-flex items-center gap-1.5">
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Google Sheets &amp; Drive
-            </span>
-            <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/10">
-              {gasConnected ? 'Backend Apps Script Terhubung' : 'Mode Lokal'}
-            </span>
           </div>
         </div>
 
