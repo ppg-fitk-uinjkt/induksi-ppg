@@ -169,11 +169,12 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
   const adminFolder = getOrCreateFolder_(sessionFolder, '01_Administrasi');
   const absensiFolder = getOrCreateFolder_(sessionFolder, '02_Absensi');
   const tasksFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '03_Tugas_Mahasiswa'));
-  const baFolder = getOrCreateFolder_(sessionFolder, '04_Berita_Acara');
+  const baFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '04_Berita_Acara'));
   const docsFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi'));
 
   const classes = Array.isArray(classesList) ? classesList : [];
-  const mainFolders = [adminFolder, absensiFolder, tasksFolder, baFolder, docsFolder];
+  // Catatan: 04_Berita_Acara tidak memakai subfolder per kelas (1 file BA per kelas langsung di dalamnya)
+  const mainFolders = [adminFolder, absensiFolder, tasksFolder, docsFolder];
   const kelasTaskUrls = {};
   const kelasRecordingUrls = {};
   const kelasFolders = [];
@@ -192,7 +193,7 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
         tUrl = sub.getUrl();
         kelasTaskUrls[cleanKelas] = tUrl;
       }
-      if (idx === 4) {
+      if (idx === 3) {
         shareFolderView_(sub);
         rId = sub.getId();
         rUrl = sub.getUrl();
@@ -1423,26 +1424,80 @@ function doGet() {
  * Mengirim notifikasi email resmi Berita Acara ke Dosen yang bersangkutan
  * dengan desain modern + lampiran PDF hasil generate.
  */
+function resolveSessionBaFolderId_(payload) {
+  if (payload && payload.ba_folder_id) return payload.ba_folder_id;
+  try {
+    const indRows = readSheetObjects_('Induksi');
+    for (let i = 0; i < indRows.length; i++) {
+      const r = indRows[i];
+      if (
+        (payload.induksi_id && String(r.id) === String(payload.induksi_id)) ||
+        (payload.induksi_code && String(r.code) === String(payload.induksi_code))
+      ) {
+        if (r.ba_folder_id) return r.ba_folder_id;
+        if (r.drive_folder_id) {
+          const sf = DriveApp.getFolderById(r.drive_folder_id);
+          return shareFolderView_(getOrCreateFolder_(sf, '04_Berita_Acara')).getId();
+        }
+      }
+    }
+  } catch (e) {}
+  try {
+    const rootId = getConfig_().rootFolderId;
+    if (rootId && payload.induksi_code) {
+      const root = DriveApp.getFolderById(rootId);
+      const folderName = payload.induksi_code + ' - ' + (payload.induksi_title || payload.induksi_code);
+      const sf = getOrCreateFolder_(root, folderName);
+      return shareFolderView_(getOrCreateFolder_(sf, '04_Berita_Acara')).getId();
+    }
+  } catch (e) {}
+  return getConfig_().rootFolderId;
+}
+
 function sendBaEmailNotification_(payload) {
   const to = String(payload.recipient_email || '').trim();
-  if (!to) {
-    return { sent: false, reason: 'Email Dosen kosong' };
-  }
   const docNum = payload.doc_number || '-';
   const subject =
     payload.subject ||
     '[Web Induksi PPG] Berita Acara Terbit — ' + (payload.induksi_code || '') + ' (' + docNum + ')';
 
+  const cleanSesi = String(payload.induksi_code || 'Induksi').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  const cleanKelas = String(payload.kelas_name || '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  const safeName =
+    cleanKelas && cleanKelas !== '-'
+      ? 'BA_' + cleanSesi + '_' + cleanKelas
+      : 'BA_' + cleanSesi;
+
   let pdfBlob = null;
   let pdfUrl = payload.pdf_url || '';
   let pdfFileId = '';
   try {
-    const safeName = ('BA_' + (payload.induksi_code || 'Induksi') + '_' + docNum).replace(/[^a-zA-Z0-9_-]+/g, '_');
-    if (payload.template_doc_id && (payload.ba_folder_id || getConfig_().rootFolderId)) {
-      const targetFolder = payload.ba_folder_id || getConfig_().rootFolderId;
+    const targetFolderId = resolveSessionBaFolderId_(payload);
+    const baDir = DriveApp.getFolderById(targetFolderId);
+    // Hapus file dengan nama sama jika ada agar tidak menumpuk
+    const dupIter = baDir.getFilesByName(safeName + '.pdf');
+    while (dupIter.hasNext()) {
+      try { dupIter.next().setTrashed(true); } catch (err) {}
+    }
+
+    if (payload.existing_pdf_file_id) {
+      try {
+        const existingPdf = DriveApp.getFileById(payload.existing_pdf_file_id);
+        existingPdf.setName(safeName + '.pdf');
+        existingPdf.moveTo(baDir);
+        shareFolderView_(existingPdf);
+        pdfFileId = existingPdf.getId();
+        pdfUrl = 'https://drive.google.com/uc?export=download&id=' + pdfFileId;
+        pdfBlob = existingPdf.getBlob();
+      } catch (moveErr) {
+        pdfFileId = '';
+      }
+    }
+
+    if (!pdfFileId && payload.template_doc_id && targetFolderId) {
       const gen = generateBaFromGoogleDoc_(
         payload.template_doc_id,
-        targetFolder,
+        targetFolderId,
         safeName,
         payload.replacements || {},
         {
@@ -1462,20 +1517,7 @@ function sendBaEmailNotification_(payload) {
       pdfFileId = gen.pdf_file_id || '';
       pdfUrl = pdfFileId ? ('https://drive.google.com/uc?export=download&id=' + pdfFileId) : (gen.pdf_url || pdfUrl);
       pdfBlob = DriveApp.getFileById(gen.pdf_file_id).getBlob();
-      if (payload.ba_id && pdfFileId) {
-        const existingBas = readSheetObjects_('BeritaAcara');
-        const hasBaRow = existingBas.some(function (b) {
-          return String(b.id || '') === String(payload.ba_id);
-        });
-        if (hasBaRow) {
-          upsertSheetRow_('BeritaAcara', 'id', {
-            id: payload.ba_id,
-            drive_file_id: pdfFileId,
-            drive_url: pdfUrl,
-          });
-        }
-      }
-    } else {
+    } else if (!pdfFileId) {
       const pdfHtml =
         '<html><body style="font-family:Arial,sans-serif;padding:28px;color:#0f172a;line-height:1.6;">' +
         '<h2 style="text-align:center;margin-bottom:4px;">BERITA ACARA PELAKSANAAN KEGIATAN INDUKSI</h2>' +
@@ -1491,13 +1533,32 @@ function sendBaEmailNotification_(payload) {
         '<p style="margin-top:20px;font-size:12px;color:#64748b;">Dokumen ini digenerate otomatis oleh Portal Web Induksi PPG FITK UIN Jakarta (WIB).</p>' +
         '</body></html>';
       pdfBlob = Utilities.newBlob(pdfHtml, MimeType.HTML).getAs(MimeType.PDF).setName(safeName + '.pdf');
-      if (payload.ba_folder_id) {
-        const savedPdf = DriveApp.getFolderById(payload.ba_folder_id).createFile(pdfBlob);
-        pdfUrl = savedPdf.getUrl();
+      if (targetFolderId) {
+        const savedPdf = baDir.createFile(pdfBlob);
+        shareFolderView_(savedPdf);
+        pdfFileId = savedPdf.getId();
+        pdfUrl = 'https://drive.google.com/uc?export=download&id=' + pdfFileId;
+      }
+    }
+
+    if (payload.ba_id && pdfFileId) {
+      const existingBas = readSheetObjects_('BeritaAcara');
+      const hasBaRow = existingBas.some(function (b) {
+        return String(b.id || '') === String(payload.ba_id);
+      });
+      if (hasBaRow) {
+        upsertSheetRow_('BeritaAcara', 'id', {
+          id: payload.ba_id,
+          drive_file_id: pdfFileId,
+          drive_url: pdfUrl,
+        });
       }
     }
   } catch (e) {
     // Abaikan error pembuatan PDF fallback agar email tetap terkirim
+  }
+  if (!to) {
+    return { sent: false, reason: 'Email Dosen kosong', pdf_file_id: pdfFileId, pdf_url: pdfUrl };
   }
 
   const htmlBody =
@@ -1662,7 +1723,11 @@ function doPost(e) {
         return jsonResponse_(true, 'Notifikasi email Berita Acara diproses', mailRes);
       }
       case 'ba.generateFromTemplate': {
-        const targetFolder = payload.ba_folder_id || getConfig_().rootFolderId;
+        // Preview sementara disimpan di rootFolder agar folder 04_Berita_Acara hanya berisi BA resmi yang sudah diterbitkan
+        const isPreview = String(payload.output_name || '').indexOf('Preview_') === 0;
+        const targetFolder = isPreview
+          ? (getConfig_().rootFolderId || payload.ba_folder_id)
+          : (payload.ba_folder_id || getConfig_().rootFolderId);
         const out = generateBaFromGoogleDoc_(
           payload.template_doc_id,
           targetFolder,

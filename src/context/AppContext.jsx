@@ -1614,6 +1614,9 @@ export function AppProvider({ children }) {
           const verifyUrl = `${baseVerify}${encodeURIComponent(saved.docNumber || '')}`;
           callGasApi('ba.sendEmailNotification', {
             ba_id: saved.id,
+            induksi_id: saved.induksiId,
+            kelas_name: saved.autoSnapshot?.kelasName || '',
+            existing_pdf_file_id: saved.driveFileId || '',
             recipient_email: recipientEmail,
             recipient_name: recipientName,
             doc_number: saved.docNumber,
