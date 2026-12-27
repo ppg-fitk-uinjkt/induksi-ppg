@@ -1,6 +1,6 @@
 import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { getInduksiScheduleParts } from '../../utils/templateParser.js';
+import { getInduksiScheduleParts, renderTemplateString } from '../../utils/templateParser.js';
 
 /**
  * Tampilan resmi Berita Acara Pelaksanaan Kegiatan Induksi (LPTK UIN Syarif Hidayatullah Jakarta)
@@ -59,6 +59,240 @@ export function BeritaAcaraDocument({
       }`
     : `${origin}/?verify=`;
   const qrTargetUrl = `${baseVerify}${encodeURIComponent(beritaAcara.docNumber || '')}`;
+
+  // Peta nilai gabungan (Header Sistem + Isian Manual + Mapping Kustom Admin)
+  const systemValueMap = {
+    'Nomor Surat': beritaAcara.docNumber || '-',
+    Hari: sched.hari,
+    Tanggal: sched.tanggal,
+    Bulan: sched.bulan,
+    Tahun: sched.tahun,
+    'Hari, Tanggal': sched.hariTanggal,
+    'Bidang Studi': snap.bidangStudi || '-',
+    Fasilitator: snap.facilitatorName || '-',
+    'Nama Fasilitator': snap.facilitatorName || '-',
+    'Link Folder Tugas': snap.taskFolderUrl || '-',
+    'Link Rekaman': snap.recordingFolderUrl || '-',
+    'Catatan Khusus': catatanKhusus,
+    'Rekomendasi Tindak Lanjut': rekomendasi,
+    'NIP Fasilitator': nipFasilitator,
+  };
+
+  const fullValueMap = { ...systemValueMap };
+  (template.extraFields || []).forEach((f) => {
+    if (f.tagKey && manual[f.id] !== undefined) {
+      fullValueMap[f.tagKey] = manual[f.id];
+    }
+  });
+  Object.entries(template.placeholderMappings || {}).forEach(([tagKey, cfg]) => {
+    if (cfg?.source === 'system' && cfg?.systemField) {
+      fullValueMap[tagKey] = systemValueMap[cfg.systemField] ?? '-';
+    }
+  });
+
+  const renderPresensiTable = () => (
+    <div className="space-y-1.5 my-3">
+      <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Data Presensi</p>
+      <div className="rounded-xl border border-slate-300 overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-100 text-slate-800 border-b border-slate-300">
+            <tr>
+              <th className="px-2.5 py-2 text-center font-bold border-r border-slate-200 w-10">No</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">Nomor Akun</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">NIM</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">Nama Lengkap</th>
+              <th className="px-3 py-2 text-left font-bold">Keterangan</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {(snap.pesertaRows || []).length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-3 py-3 text-center text-slate-400 italic">
+                  Belum ada peserta diplotting pada sesi ini.
+                </td>
+              </tr>
+            ) : (
+              snap.pesertaRows.map((row, idx) => (
+                <tr key={`${row.accountNo}-${idx}`}>
+                  <td className="px-2.5 py-1.5 text-center tabular-nums border-r border-slate-200">{idx + 1}</td>
+                  <td className="px-3 py-1.5 tabular-nums font-medium border-r border-slate-200">{row.accountNo}</td>
+                  <td className="px-3 py-1.5 tabular-nums border-r border-slate-200">{row.nim || row.accountNo}</td>
+                  <td className="px-3 py-1.5 font-medium text-slate-900 border-r border-slate-200">{row.fullName}</td>
+                  <td className="px-3 py-1.5 text-slate-800">{row.status}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const renderTaskTable = () => (
+    <div className="space-y-1.5 my-3">
+      <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Data Tugas</p>
+      <div className="rounded-xl border border-slate-300 overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-100 text-slate-800 border-b border-slate-300">
+            <tr>
+              <th className="px-2.5 py-2 text-center font-bold border-r border-slate-200 w-10">No</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">Nomor Akun</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">NIM</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">Nama Lengkap</th>
+              <th className="px-3 py-2 text-left font-bold border-r border-slate-200">Bidang Studi</th>
+              <th className="px-3 py-2 text-center font-bold border-r border-slate-200">Status</th>
+              <th className="px-3 py-2 text-center font-bold">Nilai Akhir</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {taskRows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-3 text-center text-slate-400 italic">
+                  Belum ada data tugas pada sesi ini.
+                </td>
+              </tr>
+            ) : (
+              taskRows.map((row, idx) => (
+                <tr key={`${row.accountNo}-task-${idx}`}>
+                  <td className="px-2.5 py-1.5 text-center tabular-nums border-r border-slate-200">{idx + 1}</td>
+                  <td className="px-3 py-1.5 tabular-nums font-medium border-r border-slate-200">{row.accountNo}</td>
+                  <td className="px-3 py-1.5 tabular-nums border-r border-slate-200">{row.nim || row.accountNo}</td>
+                  <td className="px-3 py-1.5 font-medium text-slate-900 border-r border-slate-200">{row.fullName}</td>
+                  <td className="px-3 py-1.5 text-slate-700 border-r border-slate-200">{row.bidangStudi || '-'}</td>
+                  <td className="px-3 py-1.5 text-center border-r border-slate-200">{row.statusLabel || '-'}</td>
+                  <td className="px-3 py-1.5 text-center font-bold tabular-nums">{row.nilaiAkhir ?? '-'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const renderQrBlock = () => (
+    <div className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 w-fit">
+      <div className="bg-white p-1.5 rounded-lg border border-slate-200">
+        <QRCodeSVG value={qrTargetUrl} size={74} level="M" />
+      </div>
+      <div className="space-y-1 max-w-[180px]">
+        <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-700">
+          Verifikasi Keabsahan
+        </p>
+        <p className="text-[10px] text-slate-500 leading-snug">
+          Pindai QR Code untuk memeriksa keaslian Berita Acara ini.
+        </p>
+        {onOpenVerification ? (
+          <button
+            type="button"
+            onClick={() => onOpenVerification(beritaAcara.docNumber)}
+            className="text-[10px] font-bold text-brand-700 hover:underline no-print"
+          >
+            Buka Laman Keabsahan ↗
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  const renderSignatureBox = () => (
+    <div
+      className="rounded-xl border border-slate-300 bg-white overflow-hidden self-end"
+      style={{ width: `min(100%, ${sigCfg.boxWidthPx}px)` }}
+    >
+      <div className="bg-slate-50 border-b border-slate-200 px-3 py-1 text-center">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Fasilitator</p>
+      </div>
+      <div
+        className="relative px-4 py-3 flex flex-col items-center justify-between text-center overflow-hidden"
+        style={{ minHeight: `${sigCfg.boxHeightPx}px` }}
+      >
+        {sigImg ? (
+          <img
+            src={sigImg}
+            alt="Tanda Tangan Fasilitator"
+            className={
+              sigCfg.behindText
+                ? 'absolute left-1/2 -translate-x-1/2 z-0 pointer-events-none select-none object-contain mix-blend-multiply'
+                : 'relative z-10 object-contain my-1 mix-blend-multiply'
+            }
+            style={{
+              width: `${sigCfg.widthPx}px`,
+              height: `${sigCfg.heightPx}px`,
+              opacity: (sigCfg.opacity ?? 92) / 100,
+              ...(sigCfg.behindText ? { top: `${sigCfg.offsetY ?? 4}px` } : {}),
+            }}
+          />
+        ) : (
+          <div
+            className={
+              sigCfg.behindText
+                ? 'absolute inset-x-4 top-3 z-0 flex items-center justify-center border border-dashed border-slate-200 rounded-lg pointer-events-none'
+                : 'relative z-10 flex items-center justify-center border border-dashed border-slate-200 rounded-lg my-1'
+            }
+            style={{ height: `${Math.min(sigCfg.heightPx, 90)}px` }}
+          >
+            <span className="text-[10px] font-mono text-slate-300">TTD Fasilitator</span>
+          </div>
+        )}
+
+        <p className="relative z-10 text-[10px] text-slate-500">
+          Jakarta, {sched.tanggal} {sched.bulan} {sched.tahun}
+        </p>
+        <div className="relative z-10 pt-10">
+          <p className="text-xs font-bold text-slate-900 underline underline-offset-4">
+            {snap.facilitatorName || snap.reporterName || 'Nama Fasilitator'}
+          </p>
+          <p className="text-[10px] font-semibold text-slate-600 mt-0.5 tabular-nums">
+            NIP. {nipFasilitator}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Jika Admin sudah mengunggah/menggenerate template sendiri (rawContent), render dokumen tersebut!
+  if (template.rawContent && template.rawContent.trim()) {
+    const segments = template.rawContent.split(
+      /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code)\s*\}\})/gi
+    );
+    const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(template.rawContent);
+
+    return (
+      <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-slate-900 space-y-4">
+        {segments.map((seg, i) => {
+          const lower = seg.trim().toLowerCase();
+          if (/^\{\{\s*data presensi\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderPresensiTable()}</React.Fragment>;
+          }
+          if (/^\{\{\s*data tugas\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderTaskTable()}</React.Fragment>;
+          }
+          if (/^\{\{\s*rekapitulasi nilai\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderTaskTable()}</React.Fragment>;
+          }
+          if (/^\{\{\s*qr code\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderQrBlock()}</React.Fragment>;
+          }
+          const renderedText = renderTemplateString(seg, fullValueMap);
+          if (!renderedText.trim()) return null;
+          return (
+            <div
+              key={i}
+              className="text-xs sm:text-sm leading-relaxed text-slate-800 whitespace-pre-wrap"
+            >
+              {renderedText}
+            </div>
+          );
+        })}
+
+        <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
+          {!hasQrInTemplate ? renderQrBlock() : <div />}
+          {renderSignatureBox()}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-slate-900 space-y-5">

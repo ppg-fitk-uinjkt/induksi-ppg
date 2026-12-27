@@ -643,9 +643,18 @@ export function AppProvider({ children }) {
     async (induksiObj, plotsToProvision = []) => {
       if (!getGasUrl() || !induksiObj?.code) return null;
       try {
+        const userMap = new Map(data.users.map((u) => [u.id, u]));
+        const classes = Array.from(
+          new Set(
+            plotsToProvision
+              .map((p) => (userMap.get(p.participantId)?.kelas || '').trim())
+              .filter(Boolean)
+          )
+        );
         const res = await callGasApi('induksi.createFolders', {
           code: induksiObj.code,
           title: induksiObj.title || induksiObj.code,
+          classes,
         });
         if (!res?.ok || !res?.data) return null;
 
@@ -676,9 +685,8 @@ export function AppProvider({ children }) {
           record: toInduksiRecord(enriched),
         });
 
-        // Buat folder masing-masing peserta di dalam 03_Tugas_Mahasiswa
+        // Buat folder masing-masing peserta di dalam 03_Tugas_Mahasiswa/<Kelas>
         if (enriched.tasksFolderId && plotsToProvision.length > 0) {
-          const userMap = new Map(data.users.map((u) => [u.id, u]));
           const items = plotsToProvision
             .map((p) => {
               const u = userMap.get(p.participantId);
@@ -688,6 +696,7 @@ export function AppProvider({ children }) {
                 participant_id: p.participantId,
                 account_no: u.accountNo,
                 full_name: u.fullName,
+                kelas: (u.kelas || '').trim() || 'Umum',
               };
             })
             .filter(Boolean);

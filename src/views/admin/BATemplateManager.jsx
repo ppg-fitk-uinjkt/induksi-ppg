@@ -384,7 +384,52 @@ export function BATemplateManager() {
     setSelectedKey(isMaster ? 'master' : draft.induksiId);
   };
 
-  const targetInduksi = data.induksiList.find((i) => i.id === draft.induksiId);
+  const targetInduksi =
+    data.induksiList.find((i) => i.id === draft.induksiId) || data.induksiList[0] || null;
+  const targetPlots = useMemo(() => {
+    if (!targetInduksi) return [];
+    return data.plotting.filter((p) => p.induksiId === targetInduksi.id);
+  }, [data.plotting, targetInduksi]);
+  const userMap = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
+  const firstFas = targetPlots[0] ? userMap.get(targetPlots[0].facilitatorId) : null;
+  const realPesertaRows = targetPlots.map((p) => {
+    const u = userMap.get(p.participantId);
+    const att = data.attendance.find(
+      (a) => a.induksiId === targetInduksi?.id && a.participantId === p.participantId
+    );
+    return {
+      accountNo: u?.accountNo || '-',
+      nim: u?.nim || u?.accountNo || '-',
+      fullName: u?.fullName || '-',
+      prodi: u?.prodi || '-',
+      status: att ? att.status : 'Belum Presensi',
+    };
+  });
+  const realBidangStudi =
+    Array.from(new Set(realPesertaRows.map((r) => r.prodi).filter((x) => x && x !== '-'))).join(
+      ', '
+    ) || '-';
+  const realTaskRows = targetPlots.map((p) => {
+    const u = userMap.get(p.participantId);
+    const subs = data.submissions.filter(
+      (s) => s.induksiId === targetInduksi?.id && s.participantId === p.participantId
+    );
+    const graded = subs.filter((s) => s.score !== null && s.score !== undefined);
+    const avg =
+      graded.length > 0
+        ? Math.round((graded.reduce((a, b) => a + Number(b.score || 0), 0) / graded.length) * 10) /
+          10
+        : '-';
+    return {
+      accountNo: u?.accountNo || '-',
+      nim: u?.nim || u?.accountNo || '-',
+      fullName: u?.fullName || '-',
+      bidangStudi: u?.prodi || '-',
+      statusLabel: graded.length > 0 ? 'Sudah Dinilai' : subs.length > 0 ? 'Terkumpul' : 'Belum',
+      nilaiAkhir: avg,
+    };
+  });
+
   const mirrorBAData = {
     docNumber: `${draft.docPrefix}/${(targetInduksi?.code || 'IND1').replace(/\s+/g, '').toUpperCase()}/001`,
     reporterRole:
@@ -393,45 +438,29 @@ export function BATemplateManager() {
     facilitatorSignature: mirrorSigPreview,
     signatureConfig: sig,
     autoSnapshot: {
-      induksiCode: targetInduksi?.code || 'Master Preview',
-      induksiTitle: targetInduksi?.title || 'Contoh Judul Sesi Induksi',
-      startAt: targetInduksi?.startAt || '2026-12-26T08:00',
-      endAt: targetInduksi?.endAt || '2026-12-26T16:00',
-      locationName: targetInduksi?.locationName || 'Gedung FITK UIN Jakarta',
-      bidangStudi: 'Pendidikan Matematika',
-      facilitatorName: 'Dr. Nama Fasilitator, M.Pd.',
-      nipFasilitator: '198501012010011001',
-      ketuaKelasName: 'Nama Ketua Kelas',
+      induksiCode: targetInduksi?.code || '-',
+      induksiTitle: targetInduksi?.title || '-',
+      startAt: targetInduksi?.startAt || nowWibIso(),
+      endAt: targetInduksi?.endAt || nowWibIso(),
+      locationName: targetInduksi?.locationName || '-',
+      bidangStudi: realBidangStudi,
+      facilitatorName: firstFas?.fullName || '-',
+      nipFasilitator: mirrorValues['ba-f-nip'] || '-',
+      ketuaKelasName: '-',
       reporterName:
-        draft.baReporterScheme === 'ketua_kelas'
-          ? 'Nama Ketua Kelas'
-          : 'Dr. Nama Fasilitator, M.Pd.',
+        draft.baReporterScheme === 'ketua_kelas' ? 'Ketua Kelas' : firstFas?.fullName || '-',
       attendanceMode:
         targetInduksi?.attendanceMode === 'facilitator' ? 'Oleh Fasilitator' : 'Presensi Mandiri',
-      taskFolderUrl:
-        targetInduksi?.taskFolderUrl || 'https://drive.google.com/drive/folders/folder-tugas',
-      recordingFolderUrl:
-        targetInduksi?.recordingFolderUrl || 'https://drive.google.com/drive/folders/folder-rekaman',
-      totalPeserta: 2,
-      hadir: 2,
+      taskFolderUrl: targetInduksi?.taskFolderUrl || '-',
+      recordingFolderUrl: targetInduksi?.recordingFolderUrl || '-',
+      totalPeserta: realPesertaRows.length,
+      hadir: realPesertaRows.filter((r) => String(r.status).toLowerCase() === 'hadir').length,
       izin: 0,
       sakit: 0,
       alpha: 0,
-      tugasTerkumpul: 2,
-      pesertaRows: [
-        { accountNo: '2026010001', nim: '2601100001', fullName: 'Contoh Peserta 1', status: 'Hadir' },
-        { accountNo: '2026010002', nim: '2601100002', fullName: 'Contoh Peserta 2', status: 'Hadir' },
-      ],
-      taskRows: [
-        {
-          accountNo: '2026010001',
-          nim: '2601100001',
-          fullName: 'Contoh Peserta 1',
-          bidangStudi: 'Pendidikan Matematika',
-          statusLabel: 'Sudah Dinilai',
-          nilaiAkhir: 90,
-        },
-      ],
+      tugasTerkumpul: realTaskRows.filter((r) => r.statusLabel !== 'Belum').length,
+      pesertaRows: realPesertaRows,
+      taskRows: realTaskRows,
     },
     manualValues: mirrorValues,
   };

@@ -121,15 +121,25 @@ function getOrCreateFolder_(parentFolder, name) {
   return parentFolder.createFolder(name);
 }
 
-function ensureInduksiFolders_(induksiCode, induksiTitle) {
+function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
   const root = DriveApp.getFolderById(getConfig_().rootFolderId);
   const folderName = induksiCode + ' - ' + induksiTitle;
   const sessionFolder = getOrCreateFolder_(root, folderName);
-  getOrCreateFolder_(sessionFolder, '01_Administrasi_&_Plotting');
-  getOrCreateFolder_(sessionFolder, '02_Absensi');
+  const adminFolder = getOrCreateFolder_(sessionFolder, '01_Administrasi');
+  const absensiFolder = getOrCreateFolder_(sessionFolder, '02_Absensi');
   const tasksFolder = getOrCreateFolder_(sessionFolder, '03_Tugas_Mahasiswa');
   const baFolder = getOrCreateFolder_(sessionFolder, '04_Berita_Acara');
   const docsFolder = getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi');
+
+  const classes = Array.isArray(classesList) ? classesList : [];
+  const mainFolders = [adminFolder, absensiFolder, tasksFolder, baFolder, docsFolder];
+  classes.forEach(function (kelasName) {
+    const cleanKelas = String(kelasName || '').trim();
+    if (!cleanKelas) return;
+    mainFolders.forEach(function (parent) {
+      getOrCreateFolder_(parent, cleanKelas);
+    });
+  });
 
   return {
     drive_folder_id: sessionFolder.getId(),
@@ -142,10 +152,12 @@ function ensureInduksiFolders_(induksiCode, induksiTitle) {
   };
 }
 
-function ensureParticipantFolder_(tasksFolderId, accountNo, fullName) {
+function ensureParticipantFolder_(tasksFolderId, accountNo, fullName, kelasName) {
   const tasksFolder = DriveApp.getFolderById(tasksFolderId);
+  const cleanKelas = String(kelasName || '').trim();
+  const targetParent = cleanKelas ? getOrCreateFolder_(tasksFolder, cleanKelas) : tasksFolder;
   const folderName = accountNo + ' - ' + fullName;
-  const pFolder = getOrCreateFolder_(tasksFolder, folderName);
+  const pFolder = getOrCreateFolder_(targetParent, folderName);
   return pFolder.getId();
 }
 
@@ -156,10 +168,15 @@ function ensurePlottingFoldersBatch_(payload) {
   }
   const tasksFolder = DriveApp.getFolderById(tasksFolderId);
   const items = payload.items || [];
+  const kelasFolderCache = {};
   const results = [];
   items.forEach(function (it) {
+    const cleanKelas = String(it.kelas || 'Umum').trim() || 'Umum';
+    if (!kelasFolderCache[cleanKelas]) {
+      kelasFolderCache[cleanKelas] = getOrCreateFolder_(tasksFolder, cleanKelas);
+    }
     const folderName = String(it.account_no || '') + ' - ' + String(it.full_name || '');
-    const pFolder = getOrCreateFolder_(tasksFolder, folderName);
+    const pFolder = getOrCreateFolder_(kelasFolderCache[cleanKelas], folderName);
     results.push({
       id: it.plotting_id,
       participant_id: it.participant_id,
@@ -766,11 +783,11 @@ function doPost(e) {
         return jsonResponse_(true, 'Berhasil menarik data mahasiswa dari Web Of Services', result);
       }
       case 'induksi.createFolders': {
-        const folders = ensureInduksiFolders_(payload.code, payload.title);
+        const folders = ensureInduksiFolders_(payload.code, payload.title, payload.classes || []);
         return jsonResponse_(true, 'Struktur folder sesi Induksi dibuat', folders);
       }
       case 'plotting.ensureParticipantFolder': {
-        const id = ensureParticipantFolder_(payload.tasks_folder_id, payload.account_no, payload.full_name);
+        const id = ensureParticipantFolder_(payload.tasks_folder_id, payload.account_no, payload.full_name, payload.kelas);
         return jsonResponse_(true, 'Folder peserta siap', { participant_folder_id: id });
       }
       case 'plotting.ensureFoldersBatch': {
