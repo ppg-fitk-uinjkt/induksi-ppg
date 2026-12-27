@@ -1521,12 +1521,27 @@ export function AppProvider({ children }) {
     [data.submissions, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
   );
 
-  // --- BERITA ACARA + AUTO EMAIL NOTIFICATION TO FACILITATOR ---
+  // --- BERITA ACARA + AUTO EMAIL NOTIFICATION TO DOSEN ---
   const generateBeritaAcara = useCallback(
     (baPayload) => {
       if (isReadOnlyInspect) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat menerbitkan Berita Acara.', 'warning');
         return null;
+      }
+      if (currentUser?.role !== 'admin') {
+        const alreadySent = data.beritaAcara.some(
+          (b) =>
+            b.induksiId === baPayload.induksiId &&
+            (b.facilitatorId === baPayload.facilitatorId ||
+              (baPayload.createdById && b.createdById === baPayload.createdById))
+        );
+        if (alreadySent) {
+          pushToast(
+            'Berita Acara untuk sesi ini sudah diterbitkan & dikirim ke email. Tidak dapat membuat ulang.',
+            'warning'
+          );
+          return null;
+        }
       }
       const now = nowWibIso();
       const saved = {

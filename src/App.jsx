@@ -30,6 +30,7 @@ import { StudiKasusBankManager } from './views/admin/StudiKasusBankManager.jsx';
 import { BATemplateManager } from './views/admin/BATemplateManager.jsx';
 import { AdminBAMonitoring } from './views/admin/AdminBAMonitoring.jsx';
 import { AdminBADownload } from './views/admin/AdminBADownload.jsx';
+import { AdminBACreate } from './views/admin/AdminBACreate.jsx';
 import { AdminAttendanceMonitor } from './views/admin/AdminAttendanceMonitor.jsx';
 import { AdminAttendanceMatrix } from './views/admin/AdminAttendanceMatrix.jsx';
 import { AdminFoldersView } from './views/admin/AdminFoldersView.jsx';
@@ -131,6 +132,7 @@ function AuthenticatedApp() {
         label: 'Berita Acara',
         icon: FileText,
         children: [
+          { id: 'ba-create', label: 'Buat Berita Acara' },
           { id: 'ba-monitoring', label: 'Monitoring Berita Acara' },
           { id: 'ba-template', label: 'Template Berita Acara' },
           { id: 'ba-download', label: 'Unduh Berita Acara' },
@@ -151,6 +153,7 @@ function AuthenticatedApp() {
       'task-monitoring': ['Monitoring Tugas (Semua Dosen)', 'Pantau seluruh pengumpulan & nilai lintas Dosen'],
       assignments: ['Form Builder Penugasan', 'Buat formulir dinamis, rubrik penilaian & timer tutup otomatis (WIB)'],
       'bank-studi-kasus': ['Bank Soal Studi Kasus', 'Siapkan paket soal 4 kategori (LKPD, Media, Strategi, Penilaian)'],
+      'ba-create': ['Buat Berita Acara (Admin)', 'Terbitkan Berita Acara langsung oleh Admin & kirim ke email Dosen'],
       'ba-monitoring': ['Monitoring Berita Acara', 'Rekap seluruh BA per kelas & Dosen beserta status email'],
       'ba-template': ['Template Berita Acara', 'Master & per-sesi template {{variabel}} + TTD Behind Text'],
       'ba-download': ['Unduh Berita Acara', 'Unduh massal atau pilihan Berita Acara dalam bentuk PDF'],
@@ -189,6 +192,9 @@ function AuthenticatedApp() {
         break;
       case 'bank-studi-kasus':
         content = <StudiKasusBankManager />;
+        break;
+      case 'ba-create':
+        content = <AdminBACreate />;
         break;
       case 'ba-monitoring':
         content = <AdminBAMonitoring />;

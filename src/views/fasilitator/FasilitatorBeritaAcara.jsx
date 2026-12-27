@@ -389,6 +389,32 @@ export function FasilitatorBeritaAcara({ induksiId }) {
           </div>
         </div>
       ) : effectiveInduksiId ? (
+        (() => {
+          const existingBAForSession = myBAs.find((b) => b.induksiId === effectiveInduksiId);
+          if (existingBAForSession) {
+            return (
+              <Card className="space-y-4 border-emerald-200 bg-emerald-50/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <Badge tone="brand">Sudah Terbit &amp; Terkirim Email</Badge>
+                    <h3 className="text-base font-extrabold text-slate-900">
+                      Berita Acara Sesi Ini Sudah Diterbitkan ({existingBAForSession.docNumber})
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      Diterbitkan pada {formatDateTimeID(existingBAForSession.signedAt)}. Berita Acara yang sudah dikirim ke email tidak dapat dibuat ulang oleh Dosen.
+                    </p>
+                  </div>
+                  <Button
+                    icon={Eye}
+                    onClick={() => setPreviewBA(existingBAForSession)}
+                  >
+                    Lihat &amp; Cetak PDF
+                  </Button>
+                </div>
+              </Card>
+            );
+          }
+          return (
         <div className="space-y-4">
           {/* 4-Step Progress Bar */}
           <div className="flex flex-wrap items-center gap-2">
@@ -662,6 +688,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
             </div>
           ) : null}
         </div>
+          );
+        })()
       ) : null}
 
       <Card className="space-y-4">
