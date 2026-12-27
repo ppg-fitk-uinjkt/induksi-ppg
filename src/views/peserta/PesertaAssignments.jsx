@@ -20,7 +20,7 @@ import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
 import { formatDateTimeID, getCountdownWib, parseWibDate } from '../../utils/geo.js';
 
-export function PesertaAssignments() {
+export function PesertaAssignments({ induksiId }) {
   const { data, currentUser, submitAssignment, pushToast } = useApp();
   const [activeAsg, setActiveAsg] = useState(null);
   const [values, setValues] = useState({});
@@ -45,9 +45,10 @@ export function PesertaAssignments() {
       (a) =>
         (a.status === 'published' || a.status === 'closed') &&
         activeIds.has(a.induksiId) &&
+        (!induksiId || a.induksiId === induksiId) &&
         (plottedIds.size === 0 || plottedIds.has(a.induksiId))
     );
-  }, [data.assignments, data.induksiList, data.plotting, currentUser]);
+  }, [data.assignments, data.induksiList, data.plotting, currentUser, induksiId]);
 
   // Ambil jadwal Studi Kasus dari Fasilitator yang memplotting peserta pada sesi tersebut
   const getStudiKasusContext = (asg) => {

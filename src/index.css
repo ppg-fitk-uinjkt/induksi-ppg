@@ -71,4 +71,12 @@
     width: 100% !important;
     max-width: 100% !important;
   }
+  .print-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-page-break:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
 }

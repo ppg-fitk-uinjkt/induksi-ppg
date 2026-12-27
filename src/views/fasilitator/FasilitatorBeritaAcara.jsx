@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileText,
   Sparkles,
@@ -28,7 +28,7 @@ import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx
 import { BeritaAcaraDocument } from '../../components/ui/BeritaAcaraDocument.jsx';
 import { SignaturePad } from '../../components/ui/SignaturePad.jsx';
 
-export function FasilitatorBeritaAcara() {
+export function FasilitatorBeritaAcara({ induksiId }) {
   const { data, currentUser, generateBeritaAcara } = useApp();
   const isKetuaMode = currentUser?.role === 'peserta';
 
@@ -44,7 +44,13 @@ export function FasilitatorBeritaAcara() {
     return openSessions;
   }, [data, isKetuaMode, currentUser]);
 
-  const [selectedInduksiId, setSelectedInduksiId] = useState(availableSessions[0]?.id || '');
+  const [selectedInduksiId, setSelectedInduksiId] = useState(
+    induksiId || availableSessions[0]?.id || ''
+  );
+
+  useEffect(() => {
+    if (induksiId) setSelectedInduksiId(induksiId);
+  }, [induksiId]);
   const effectiveInduksiId = availableSessions.some((s) => s.id === selectedInduksiId)
     ? selectedInduksiId
     : availableSessions[0]?.id || '';

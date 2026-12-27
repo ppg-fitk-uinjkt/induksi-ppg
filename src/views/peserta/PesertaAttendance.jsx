@@ -14,7 +14,7 @@ import { Button } from '../../components/ui/Button.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { calculateDistanceMeters, formatDateTimeID } from '../../utils/geo.js';
 
-export function PesertaAttendance() {
+export function PesertaAttendance({ induksiId }) {
   const { data, currentUser, submitGpsAttendance, pushToast } = useApp();
   const [notesByInduksi, setNotesByInduksi] = useState({});
   const [loadingId, setLoadingId] = useState(null);
@@ -25,7 +25,10 @@ export function PesertaAttendance() {
       .map((p) => p.induksiId)
   );
   const visibleSessions = data.induksiList.filter(
-    (i) => i.status === 'open' && plottedIds.has(i.id)
+    (i) =>
+      i.status === 'open' &&
+      (plottedIds.size === 0 || plottedIds.has(i.id)) &&
+      (!induksiId || i.id === induksiId)
   );
 
   const recordCoords = (sesi, lat, lng, accuracyM) => {

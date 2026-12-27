@@ -6,17 +6,22 @@ import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { formatDateTimeID } from '../../utils/geo.js';
 
-export function FasilitatorAttendance() {
+export function FasilitatorAttendance({ induksiId }) {
   const { data, currentUser, saveFacilitatorAttendanceBatch } = useApp();
   const activeSessions = useMemo(
     () => data.induksiList.filter((i) => i.status === 'open'),
     [data.induksiList]
   );
   const [selectedInduksiId, setSelectedInduksiId] = useState(
-    activeSessions.find((i) => i.attendanceMode === 'facilitator')?.id ||
+    induksiId ||
+      activeSessions.find((i) => i.attendanceMode === 'facilitator')?.id ||
       activeSessions[0]?.id ||
       ''
   );
+
+  useEffect(() => {
+    if (induksiId) setSelectedInduksiId(induksiId);
+  }, [induksiId]);
 
   const userMap = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
   const currentInduksi = data.induksiList.find((i) => i.id === selectedInduksiId);

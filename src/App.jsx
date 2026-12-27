@@ -16,7 +16,6 @@ import { ToastContainer } from './components/ui/Toast.jsx';
 import { AppShell } from './components/layout/AppShell.jsx';
 import { LoginView } from './views/LoginView.jsx';
 import { VerificationView } from './views/VerificationView.jsx';
-import { getEffectiveBAConfig } from './utils/templateParser.js';
 
 // Admin Views
 import { AdminDashboard } from './views/admin/AdminDashboard.jsx';
@@ -30,6 +29,7 @@ import { AdminTaskMonitoring } from './views/admin/AdminTaskMonitoring.jsx';
 import { StudiKasusBankManager } from './views/admin/StudiKasusBankManager.jsx';
 import { BATemplateManager } from './views/admin/BATemplateManager.jsx';
 import { AdminBAMonitoring } from './views/admin/AdminBAMonitoring.jsx';
+import { AdminBADownload } from './views/admin/AdminBADownload.jsx';
 import { AdminAttendanceMonitor } from './views/admin/AdminAttendanceMonitor.jsx';
 import { AdminAttendanceMatrix } from './views/admin/AdminAttendanceMatrix.jsx';
 import { AdminFoldersView } from './views/admin/AdminFoldersView.jsx';
@@ -39,7 +39,6 @@ import { AdminSettings } from './views/admin/AdminSettings.jsx';
 import { FasilitatorDashboard } from './views/fasilitator/FasilitatorDashboard.jsx';
 import { FasilitatorAttendance } from './views/fasilitator/FasilitatorAttendance.jsx';
 import { FasilitatorGrading } from './views/fasilitator/FasilitatorGrading.jsx';
-import { FasilitatorStudiKasusSetup } from './views/fasilitator/FasilitatorStudiKasusSetup.jsx';
 import { FasilitatorBeritaAcara } from './views/fasilitator/FasilitatorBeritaAcara.jsx';
 
 // Peserta Views
@@ -134,6 +133,7 @@ function AuthenticatedApp() {
         children: [
           { id: 'ba-monitoring', label: 'Monitoring Berita Acara' },
           { id: 'ba-template', label: 'Template Berita Acara' },
+          { id: 'ba-download', label: 'Unduh Berita Acara' },
         ],
       },
       { id: 'folders', label: 'Folder Google Drive', icon: FolderTree },
@@ -153,6 +153,7 @@ function AuthenticatedApp() {
       'bank-studi-kasus': ['Bank Soal Studi Kasus', 'Siapkan paket soal 4 kategori (LKPD, Media, Strategi, Penilaian)'],
       'ba-monitoring': ['Monitoring Berita Acara', 'Rekap seluruh BA per kelas & fasilitator beserta status email'],
       'ba-template': ['Template Berita Acara', 'Master & per-sesi template {{variabel}} + TTD Behind Text'],
+      'ba-download': ['Unduh Berita Acara', 'Unduh massal atau pilihan Berita Acara dalam bentuk PDF'],
       folders: ['Arsip Folder Google Drive', 'Tampilan menyeluruh struktur folder seluruh kegiatan'],
       settings: ['Pengaturan Tampilan & Favicon', 'Custom warna tema bebas, skema BA, dan upload/link favicon'],
     };
@@ -195,6 +196,9 @@ function AuthenticatedApp() {
       case 'ba-template':
         content = <BATemplateManager />;
         break;
+      case 'ba-download':
+        content = <AdminBADownload />;
+        break;
       case 'folders':
         content = <AdminFoldersView />;
         break;
@@ -205,93 +209,91 @@ function AuthenticatedApp() {
         content = <AdminDashboard onNavigate={setActiveTab} />;
     }
   } else if (currentUser.role === 'fasilitator') {
+    const activeSessions = data.induksiList.filter((i) => i.status === 'open');
     navItems = [
       { id: 'dashboard', label: 'Progres Bimbingan', icon: Home },
-      { id: 'attendance', label: 'Presensi Peserta', icon: UserCheck },
-      {
-        id: 'tugas',
-        label: 'Tugas',
-        icon: ClipboardCheck,
+      ...activeSessions.map((ind) => ({
+        id: `ind-group-${ind.id}`,
+        label: ind.code,
+        icon: CalendarDays,
         children: [
-          {
-            id: 'grading',
-            label: 'Monitoring & Nilai Tugas',
-          },
-          {
-            id: 'studi-kasus-setup',
-            label: 'Paket & Timer Studi Kasus',
-          },
+          { id: `ind::${ind.id}::attendance`, label: 'Presensi' },
+          { id: `ind::${ind.id}::grading`, label: 'Tugas' },
+          { id: `ind::${ind.id}::berita-acara`, label: 'Berita Acara' },
         ],
-      },
-      {
-        id: 'berita-acara-group',
-        label: 'Berita Acara',
-        icon: FileText,
-        children: [{ id: 'berita-acara', label: 'Buat & Rekap BA' }],
-      },
+      })),
     ];
-    const titles = {
-      dashboard: ['Dashboard Fasilitator', 'Pantau progres peserta yang diplotting Admin kepada Anda'],
-      attendance: ['Presensi Peserta', 'Jalankan instruksi presensi sesuai sesi aktif dari Admin'],
-      grading: ['Penilaian Tugas', 'Tinjau jawaban form, lampiran Drive, dan berikan umpan balik'],
-      'studi-kasus-setup': ['Paket & Timer Studi Kasus', 'Pilih paket soal dari Bank Soal Admin & atur durasi WIB'],
-      'berita-acara': ['Berita Acara Otomatis', 'Generate & cetak Berita Acara resmi dari template Admin'],
-    };
-    [pageTitle, pageSubtitle] = titles[activeTab] || titles.dashboard;
 
-    switch (activeTab) {
-      case 'attendance':
-        content = <FasilitatorAttendance />;
-        break;
-      case 'grading':
-        content = <FasilitatorGrading />;
-        break;
-      case 'studi-kasus-setup':
-        content = <FasilitatorStudiKasusSetup />;
-        break;
-      case 'berita-acara':
-        content = <FasilitatorBeritaAcara />;
-        break;
-      default:
+    if (activeTab.startsWith('ind::')) {
+      const [, indId, subKey] = activeTab.split('::');
+      const indObj = activeSessions.find((i) => i.id === indId);
+      const indTitle = indObj ? `${indObj.code} — ${indObj.title}` : 'Sesi Induksi';
+      if (subKey === 'attendance') {
+        pageTitle = `Presensi • ${indObj?.code || ''}`;
+        pageSubtitle = indTitle;
+        content = <FasilitatorAttendance induksiId={indId} />;
+      } else if (subKey === 'grading') {
+        pageTitle = `Tugas & Studi Kasus • ${indObj?.code || ''}`;
+        pageSubtitle = indTitle;
+        content = <FasilitatorGrading induksiId={indId} />;
+      } else if (subKey === 'berita-acara') {
+        pageTitle = `Berita Acara • ${indObj?.code || ''}`;
+        pageSubtitle = indTitle;
+        content = <FasilitatorBeritaAcara induksiId={indId} />;
+      } else {
+        pageTitle = 'Dashboard Fasilitator';
+        pageSubtitle = 'Pantau progres peserta yang diplotting Admin kepada Anda';
         content = <FasilitatorDashboard onNavigate={setActiveTab} />;
+      }
+    } else {
+      pageTitle = 'Dashboard Fasilitator';
+      pageSubtitle = 'Pantau progres peserta yang diplotting Admin kepada Anda';
+      content = <FasilitatorDashboard onNavigate={setActiveTab} />;
     }
   } else {
-    const canKetuaCreateBA = data.induksiList.some((ind) => {
-      if (ind.status !== 'open') return false;
-      const isKetua = data.ketuaKelasByInduksi?.[ind.id] === currentUser.id;
-      if (!isKetua) return false;
-      const { reporterScheme } = getEffectiveBAConfig(data, ind.id);
-      return reporterScheme === 'ketua_kelas' || reporterScheme === 'both';
-    });
+    const plottedIds = new Set(
+      data.plotting
+        .filter((p) => p.participantId === currentUser.id)
+        .map((p) => p.induksiId)
+    );
+    const activeSessions = data.induksiList.filter(
+      (i) => i.status === 'open' && (plottedIds.size === 0 || plottedIds.has(i.id))
+    );
 
     navItems = [
       { id: 'dashboard', label: 'Beranda Saya', icon: Home },
-      { id: 'attendance', label: 'Presensi', icon: MapPin },
-      { id: 'assignments', label: 'Penugasan', icon: ClipboardCheck },
-      ...(canKetuaCreateBA
-        ? [{ id: 'berita-acara', label: 'Berita Acara (Ketua)', icon: FileText }]
-        : []),
+      ...activeSessions.map((ind) => ({
+        id: `ind-group-${ind.id}`,
+        label: ind.code,
+        icon: CalendarDays,
+        children: [
+          { id: `ind::${ind.id}::attendance`, label: 'Presensi' },
+          { id: `ind::${ind.id}::assignments`, label: 'Tugas' },
+        ],
+      })),
     ];
-    const titles = {
-      dashboard: ['Beranda Peserta', 'Jalankan presensi & penugasan sesuai sesi aktif dari Admin'],
-      attendance: ['Presensi Kehadiran', 'Presensi mandiri berdasarkan lokasi atau cek status dari fasilitator'],
-      assignments: ['Penugasan Peserta', 'Isi form dinamis & kumpulkan tugas tepat waktu'],
-      'berita-acara': ['Berita Acara (Ketua Kelas)', 'Buat & arsipkan Berita Acara dari template Admin'],
-    };
-    [pageTitle, pageSubtitle] = titles[activeTab] || titles.dashboard;
 
-    switch (activeTab) {
-      case 'attendance':
-        content = <PesertaAttendance />;
-        break;
-      case 'assignments':
-        content = <PesertaAssignments />;
-        break;
-      case 'berita-acara':
-        content = <FasilitatorBeritaAcara />;
-        break;
-      default:
+    if (activeTab.startsWith('ind::')) {
+      const [, indId, subKey] = activeTab.split('::');
+      const indObj = activeSessions.find((i) => i.id === indId);
+      const indTitle = indObj ? `${indObj.code} — ${indObj.title}` : 'Sesi Induksi';
+      if (subKey === 'attendance') {
+        pageTitle = `Presensi • ${indObj?.code || ''}`;
+        pageSubtitle = indTitle;
+        content = <PesertaAttendance induksiId={indId} />;
+      } else if (subKey === 'assignments') {
+        pageTitle = `Tugas • ${indObj?.code || ''}`;
+        pageSubtitle = indTitle;
+        content = <PesertaAssignments induksiId={indId} />;
+      } else {
+        pageTitle = 'Beranda Peserta';
+        pageSubtitle = 'Jalankan presensi & penugasan sesuai sesi aktif dari Admin';
         content = <PesertaDashboard onNavigate={setActiveTab} />;
+      }
+    } else {
+      pageTitle = 'Beranda Peserta';
+      pageSubtitle = 'Jalankan presensi & penugasan sesuai sesi aktif dari Admin';
+      content = <PesertaDashboard onNavigate={setActiveTab} />;
     }
   }
 

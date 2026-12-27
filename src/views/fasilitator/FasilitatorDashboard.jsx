@@ -137,7 +137,12 @@ export function FasilitatorDashboard({ onNavigate }) {
           title={`Tabel Progres Peserta — ${currentInduksi?.code || ''}`}
           description="Menampilkan peserta yang diplotting Admin kepada Anda beserta status terbaru."
           action={
-            <Button size="sm" iconRight={ArrowRight} onClick={() => onNavigate('berita-acara')}>
+            <Button
+              size="sm"
+              iconRight={ArrowRight}
+              disabled={!selectedInduksiId}
+              onClick={() => onNavigate(`ind::${selectedInduksiId}::berita-acara`)}
+            >
               Buat Berita Acara
             </Button>
           }
@@ -216,7 +221,11 @@ export function FasilitatorDashboard({ onNavigate }) {
                         {avg !== null ? `${avg} / 100` : '-'}
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        <Button size="sm" variant="soft" onClick={() => onNavigate('grading')}>
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          onClick={() => onNavigate(`ind::${selectedInduksiId}::grading`)}
+                        >
                           Nilai Tugas
                         </Button>
                       </td>

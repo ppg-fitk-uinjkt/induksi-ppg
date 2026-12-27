@@ -84,7 +84,10 @@ export function PesertaDashboard({ onNavigate }) {
             ) : null}
             <button
               type="button"
-              onClick={() => onNavigate('attendance')}
+              onClick={() => {
+                const firstActive = data.induksiList.find((i) => i.status === 'open');
+                if (firstActive) onNavigate(`ind::${firstActive.id}::attendance`);
+              }}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white text-brand-700 text-xs font-bold shadow-card hover:bg-brand-50 transition-colors"
             >
               <MapPin className="w-4 h-4" />
@@ -92,7 +95,10 @@ export function PesertaDashboard({ onNavigate }) {
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('assignments')}
+              onClick={() => {
+                const firstActive = data.induksiList.find((i) => i.status === 'open');
+                if (firstActive) onNavigate(`ind::${firstActive.id}::assignments`);
+              }}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-bold hover:bg-white/25 transition-colors"
             >
               Kerjakan Tugas

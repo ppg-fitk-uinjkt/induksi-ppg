@@ -1,19 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ClipboardCheck, Save, FileText, FolderOpen, Search, Clock } from 'lucide-react';
+import { ClipboardCheck, Save, FileText, FolderOpen, Search, Clock, Timer } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
+import { FasilitatorStudiKasusSetup } from './FasilitatorStudiKasusSetup.jsx';
 import { formatDateTimeID } from '../../utils/geo.js';
 
-export function FasilitatorGrading() {
+export function FasilitatorGrading({ induksiId }) {
   const { data, currentUser, gradeSubmission } = useApp();
-  const [filterInduksi, setFilterInduksi] = useState('all');
+  const [filterInduksi, setFilterInduksi] = useState(induksiId || 'all');
   const [filterAssignment, setFilterAssignment] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [query, setQuery] = useState('');
+  const [skModalOpen, setSkModalOpen] = useState(false);
+
+  useEffect(() => {
+    setFilterInduksi(induksiId || 'all');
+    setFilterAssignment('all');
+  }, [induksiId]);
 
   const userMap = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
   const induksiMap = useMemo(
@@ -126,13 +134,18 @@ export function FasilitatorGrading() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-extrabold text-slate-900">
-          Monitoring &amp; Penilaian Tugas Bimbingan
-        </h2>
-        <p className="text-sm text-slate-500">
-          Menampilkan seluruh peserta yang diplotting kepada Anda — baik yang sudah mengumpulkan maupun yang belum — dan semuanya dapat langsung dinilai.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Monitoring &amp; Penilaian Tugas Bimbingan
+          </h2>
+          <p className="text-sm text-slate-500">
+            Menampilkan seluruh peserta yang diplotting kepada Anda — baik yang sudah mengumpulkan maupun yang belum — dan semuanya dapat langsung dinilai.
+          </p>
+        </div>
+        <Button size="sm" variant="soft" icon={Timer} onClick={() => setSkModalOpen(true)}>
+          Paket &amp; Timer Studi Kasus
+        </Button>
       </div>
 
       {/* Filter Bar */}
@@ -365,6 +378,15 @@ export function FasilitatorGrading() {
           ) : null}
         </div>
       )}
+
+      <Modal
+        open={skModalOpen}
+        onClose={() => setSkModalOpen(false)}
+        title="Pengaturan Paket & Timer Studi Kasus"
+        size="2xl"
+      >
+        <FasilitatorStudiKasusSetup />
+      </Modal>
     </div>
   );
 }
