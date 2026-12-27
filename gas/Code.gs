@@ -300,10 +300,83 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows) {
   return true;
 }
 
+function copyGoogleDocFromTemplate_(templateDocId, targetFolder, outputName) {
+  try {
+    const templateFile = DriveApp.getFileById(templateDocId);
+    return templateFile.makeCopy(outputName, targetFolder);
+  } catch (e) {
+    // Fallback untuk file Google Docs yang hanya diberikan akses "Lihat" (View-only link)
+    const exportUrl = 'https://docs.google.com/document/d/' + templateDocId + '/export?format=docx';
+    let res = UrlFetchApp.fetch(exportUrl, {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() !== 200) {
+      res = UrlFetchApp.fetch(exportUrl, { muteHttpExceptions: true });
+    }
+    if (res.getResponseCode() !== 200) {
+      throw new Error(
+        'Tidak dapat mengakses template Google Docs (HTTP ' +
+          res.getResponseCode() +
+          '). Pastikan link Docs diset "Siapa saja yang memiliki link dapat melihat".'
+      );
+    }
+
+    const docxBlob = res.getBlob();
+    const boundary = '-------314159265358979323846';
+    const metadata = JSON.stringify({
+      name: outputName,
+      mimeType: 'application/vnd.google-apps.document',
+      parents: [targetFolder.getId()],
+    });
+    const bodyParts = [
+      Utilities.newBlob(
+        '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + metadata + '\r\n'
+      ),
+      Utilities.newBlob(
+        '--' + boundary + '\r\nContent-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n'
+      ),
+      docxBlob,
+      Utilities.newBlob('\r\n--' + boundary + '--'),
+    ];
+    let bytes = [];
+    bodyParts.forEach(function (part) {
+      bytes = bytes.concat(part.getBytes());
+    });
+
+    const uploadRes = UrlFetchApp.fetch(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+      {
+        method: 'post',
+        contentType: 'multipart/related; boundary=' + boundary,
+        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+        payload: bytes,
+        muteHttpExceptions: true,
+      }
+    );
+    if (uploadRes.getResponseCode() < 200 || uploadRes.getResponseCode() >= 300) {
+      throw new Error('Gagal membuat salinan Google Docs baru: ' + uploadRes.getContentText());
+    }
+    const created = JSON.parse(uploadRes.getContentText());
+    return DriveApp.getFileById(created.id);
+  }
+}
+
 function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, replacements, extraOpts) {
-  const templateFile = DriveApp.getFileById(templateDocId);
-  const targetFolder = DriveApp.getFolderById(targetFolderId);
-  const copy = templateFile.makeCopy(outputName, targetFolder);
+  let targetFolder = null;
+  try {
+    if (targetFolderId) targetFolder = DriveApp.getFolderById(targetFolderId);
+  } catch (e) {}
+  if (!targetFolder) {
+    try {
+      const rootId = getConfig_().rootFolderId;
+      if (rootId) targetFolder = DriveApp.getFolderById(rootId);
+    } catch (e) {}
+  }
+  if (!targetFolder) {
+    targetFolder = DriveApp.getRootFolder();
+  }
+  const copy = copyGoogleDocFromTemplate_(templateDocId, targetFolder, outputName);
   const doc = DocumentApp.openById(copy.getId());
   const body = doc.getBody();
   const header = doc.getHeader();

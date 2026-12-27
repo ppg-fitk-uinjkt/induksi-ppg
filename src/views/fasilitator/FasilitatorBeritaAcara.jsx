@@ -405,10 +405,10 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   };
 
   useEffect(() => {
-    if (baStep !== 4 && pdfPreviewUrl) {
+    if (baStep === 1 && pdfPreviewUrl) {
       setPdfPreviewUrl('');
     }
-    if (baStep === 4 && effectiveTemplate?.sourceDocId && getGasUrl()) {
+    if ((baStep === 2 || baStep === 3 || baStep === 4) && effectiveTemplate?.sourceDocId && getGasUrl()) {
       handleGeneratePdfPreview();
     }
   }, [baStep]);
@@ -635,11 +635,24 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                 <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(1)}>
                   Kembali Edit Form
                 </Button>
-                <Button onClick={() => setBaStep(3)}>Lanjut ke Tanda Tangan →</Button>
+                <div className="flex items-center gap-2">
+                  {effectiveTemplate?.sourceDocId && getGasUrl() ? (
+                    <Button
+                      variant="secondary"
+                      icon={Eye}
+                      disabled={pdfGenerating}
+                      onClick={handleGeneratePdfPreview}
+                    >
+                      {pdfGenerating ? 'Menyusun Preview Terisi...' : 'Refresh Preview PDF'}
+                    </Button>
+                  ) : null}
+                  <Button onClick={() => setBaStep(3)}>Lanjut ke Tanda Tangan →</Button>
+                </div>
               </div>
               <BeritaAcaraDocument
                 template={effectiveTemplate}
                 beritaAcara={liveMirrorBA}
+                pdfPreviewUrl={pdfPreviewUrl}
                 verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
               />
             </div>
@@ -651,9 +664,21 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                 <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(2)}>
                   Kembali ke Preview
                 </Button>
-                <Button icon={Eye} onClick={() => setBaStep(4)}>
-                  Preview Akhir (Dengan TTD) →
-                </Button>
+                <div className="flex items-center gap-2">
+                  {effectiveTemplate?.sourceDocId && getGasUrl() ? (
+                    <Button
+                      variant="secondary"
+                      icon={Eye}
+                      disabled={pdfGenerating}
+                      onClick={handleGeneratePdfPreview}
+                    >
+                      {pdfGenerating ? 'Memasang TTD ke PDF...' : 'Terapkan TTD ke Preview'}
+                    </Button>
+                  ) : null}
+                  <Button icon={Eye} onClick={() => setBaStep(4)}>
+                    Preview Akhir (Dengan TTD) →
+                  </Button>
+                </div>
               </div>
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                 <div className="xl:col-span-6 space-y-4">
@@ -785,6 +810,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                   <BeritaAcaraDocument
                     template={effectiveTemplate}
                     beritaAcara={liveMirrorBA}
+                    pdfPreviewUrl={pdfPreviewUrl}
                     verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
                   />
                 </div>
