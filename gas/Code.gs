@@ -650,20 +650,32 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
                 prevChild.asParagraph().findElement(DocumentApp.ElementType.PAGE_BREAK) !== null);
             if (!hasPrevBreak) {
               const tables = body.getTables();
-              let lastTblRows = 0;
+              let lastTbl = null;
               for (let ti = tables.length - 1; ti >= 0; ti--) {
                 if (body.getChildIndex(tables[ti]) < closingIdx) {
-                  lastTblRows = tables[ti].getNumRows();
+                  lastTbl = tables[ti];
                   break;
                 }
               }
-              if (lastTblRows > 0) {
-                const isLandscape = body.getPageWidth() > body.getPageHeight() || lastTblRows > 10;
-                const rowsPerPage = isLandscape ? 25 : 34;
-                const safeMax = isLandscape ? 14 : 23;
-                const rem = lastTblRows % rowsPerPage;
-                const needsBreak = rem === 0 || rem >= safeMax;
-                if (needsBreak) {
+              if (lastTbl && lastTbl.getNumRows() > 0) {
+                const nRows = lastTbl.getNumRows();
+                let estHeightPt = 22; // header
+                const rowsData = Array.isArray(opts.task_rows) ? opts.task_rows : [];
+                if (rowsData.length > 0 && nRows >= rowsData.length) {
+                  for (let ri = 0; ri < rowsData.length; ri++) {
+                    const rObj = rowsData[ri] || {};
+                    const nameLen = String(rObj.fullName || '').length;
+                    const prodiLen = String(rObj.bidangStudi || '').length;
+                    const lines = Math.max(1, Math.ceil(nameLen / 22), Math.ceil(prodiLen / 18));
+                    estHeightPt += 8 + lines * 9.5;
+                  }
+                } else {
+                  estHeightPt += (nRows - 1) * 19;
+                }
+                const pageUsablePt = 415;
+                const remPt = estHeightPt % pageUsablePt;
+                // Closing + TTD butuh ~155pt; hanya pindah halaman jika sisa ruang < 155pt (remPt > 260)
+                if (remPt > 260) {
                   body.insertPageBreak(closingIdx);
                 }
               }
