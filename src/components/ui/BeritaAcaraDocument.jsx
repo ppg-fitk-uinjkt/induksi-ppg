@@ -256,7 +256,66 @@ export function BeritaAcaraDocument({
     </div>
   );
 
-  // Jika Admin sudah mengunggah/menggenerate template sendiri (rawContent), render dokumen tersebut!
+  // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs), render layout aslinya!
+  if (template.rawHtml && template.rawHtml.trim()) {
+    const segments = template.rawHtml.split(
+      /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code)\s*\}\})/gi
+    );
+    const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(template.rawHtml);
+
+    return (
+      <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-slate-900 space-y-4">
+        {segments.map((seg, i) => {
+          const lower = seg.trim().toLowerCase();
+          if (/^\{\{\s*data presensi\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderPresensiTable()}</React.Fragment>;
+          }
+          if (/^\{\{\s*data tugas\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderTaskTable()}</React.Fragment>;
+          }
+          if (/^\{\{\s*rekapitulasi nilai\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderTaskTable()}</React.Fragment>;
+          }
+          if (/^\{\{\s*qr code\s*\}\}$/.test(lower)) {
+            return <React.Fragment key={i}>{renderQrBlock()}</React.Fragment>;
+          }
+          const renderedHtml = renderTemplateString(seg, fullValueMap);
+          if (!renderedHtml.trim()) return null;
+          return (
+            <div
+              key={i}
+              className="text-xs sm:text-sm leading-relaxed text-slate-900"
+              dangerouslySetInnerHTML={{ __html: renderedHtml }}
+            />
+          );
+        })}
+
+        <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
+          {!hasQrInTemplate ? renderQrBlock() : <div />}
+          {renderSignatureBox()}
+        </div>
+      </div>
+    );
+  }
+
+  // Fallback jika hanya ada Google Docs ID tanpa rawHtml/rawContent (mode lokal offline)
+  if (template.sourceDocId && !(template.rawContent && template.rawContent.trim())) {
+    return (
+      <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+        <iframe
+          src={`https://docs.google.com/document/d/${template.sourceDocId}/preview`}
+          title="Preview Google Docs Berita Acara"
+          className="w-full h-[65vh] rounded-xl border border-slate-200"
+        />
+        <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
+          {renderQrBlock()}
+          {renderSignatureBox()}
+        </div>
+      </div>
+    );
+  }
+
+  // Jika Admin hanya menyediakan rawContent teks biasa, render dokumen tersebut!
   if (template.rawContent && template.rawContent.trim()) {
     const segments = template.rawContent.split(
       /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code)\s*\}\})/gi

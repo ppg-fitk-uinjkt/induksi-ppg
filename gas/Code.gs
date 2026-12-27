@@ -678,10 +678,32 @@ function pullAllDatabase_() {
 function readGoogleDocTemplate_(docId) {
   if (!docId) throw new Error('ID Google Docs tidak ditemukan pada URL.');
   const doc = DocumentApp.openById(docId);
+  const text = doc.getBody().getText() || '';
+  let html = '';
+  try {
+    const res = UrlFetchApp.fetch(
+      'https://docs.google.com/document/d/' + docId + '/export?format=html',
+      {
+        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+        muteHttpExceptions: true,
+      }
+    );
+    if (res.getResponseCode() === 200) {
+      const fullHtml = res.getContentText();
+      const bodyMatch = fullHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+      const styleMatch = fullHtml.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
+      html =
+        (styleMatch ? '<style>' + styleMatch[1] + '</style>' : '') +
+        (bodyMatch ? bodyMatch[1] : fullHtml);
+    }
+  } catch (e) {
+    // Abaikan jika export html gagal; fallback tetap ada text
+  }
   return {
     doc_id: docId,
     title: doc.getName(),
-    text: doc.getBody().getText() || '',
+    text: text,
+    html: html,
   };
 }
 

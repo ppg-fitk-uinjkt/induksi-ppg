@@ -8,6 +8,22 @@ import { Button } from './Button.jsx';
 const inputBase =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 transition-all disabled:bg-slate-50 disabled:text-slate-500';
 
+const ACRONYMS = new Set(['FITK', 'UIN', 'PPG', 'PAI', 'PBA', 'PBI', 'PGMI', 'PIAUD', 'S1', 'S2', 'S3', 'II', 'III', 'IV', 'PT', 'CV', 'NIP', 'NIM', 'NIK']);
+
+function applyTextCase(val, textCase) {
+  const s = String(val || '');
+  if (textCase === 'UPPER') return s.toUpperCase();
+  if (textCase === 'LOWER') return s.toLowerCase();
+  if (textCase === 'TITLE') {
+    return s.replace(/\S+/g, (w) => {
+      const up = w.toUpperCase();
+      if (ACRONYMS.has(up)) return up;
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    });
+  }
+  return s;
+}
+
 /**
  * Merender skema form dinamis (ala Google Form) untuk:
  * - Preview Admin
@@ -118,11 +134,18 @@ export function DynamicFormRenderer({
 
             {field.type === 'short_text' ? (
               <input
-                type="text"
+                type={field.inputFormat === 'EMAIL' ? 'email' : field.inputFormat === 'TIME' ? 'time' : 'text'}
                 disabled={readOnly}
                 placeholder={field.placeholder || 'Tuliskan jawaban singkat...'}
                 value={value || ''}
-                onChange={(e) => handleFieldChange(field.id, e.target.value)}
+                onChange={(e) =>
+                  handleFieldChange(
+                    field.id,
+                    field.inputFormat === 'EMAIL'
+                      ? e.target.value.toLowerCase()
+                      : applyTextCase(e.target.value, field.text_case)
+                  )
+                }
                 className={inputBase}
               />
             ) : null}
@@ -142,7 +165,7 @@ export function DynamicFormRenderer({
                   onChange={(e) => {
                     const raw = e.target.value;
                     const cleaned = field.noEnter ? raw.replace(/[\r\n]+/g, ' ') : raw;
-                    handleFieldChange(field.id, cleaned);
+                    handleFieldChange(field.id, applyTextCase(cleaned, field.text_case));
                   }}
                   className={`${inputBase} resize-y`}
                 />

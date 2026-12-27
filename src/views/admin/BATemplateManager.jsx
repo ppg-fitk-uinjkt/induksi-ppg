@@ -20,9 +20,9 @@ import {
 import { useApp } from '../../context/AppContext.jsx';
 import { FIELD_TYPES } from '../../data/seedData.js';
 import {
+  extractDocxContent,
   extractGoogleDocId,
   extractPlaceholders,
-  extractTextFromDocx,
   keyToLabel,
 } from '../../utils/templateParser.js';
 import { callGasApi, getGasUrl } from '../../utils/gasClient.js';
@@ -76,10 +76,33 @@ SYSTEM_KEYS_LOWER.set('nama fasilitator', 'Nama Dosen');
 function deriveUiCategory(field, isSystem) {
   if (isSystem) return 'SISTEM';
   if (!field) return 'TEKS';
+  if (field.inputFormat === 'EMAIL') return 'EMAIL';
+  if (field.inputFormat === 'TIME') return 'WAKTU';
   if (field.type === 'number') return 'ANGKA';
   if (field.type === 'date') return 'TANGGAL';
   if (['select', 'radio', 'checkbox'].includes(field.type)) return 'PILIHAN';
   return 'TEKS';
+}
+
+function describeFieldRule(field) {
+  if (!field) return '-';
+  const cat = deriveUiCategory(field, false);
+  if (cat === 'ANGKA') {
+    return `Angka (${field.inputFormat === 'DECIMAL' ? 'Bisa Koma/Desimal' : 'Bilangan Bulat'} • ${
+      field.min_digit || 0
+    }–${field.max_digit || '∞'} digit)`;
+  }
+  if (cat === 'TANGGAL') return 'Tanggal (Format: DD MMMM YYYY)';
+  if (cat === 'WAKTU') return 'Waktu (Format: HH:MM)';
+  if (cat === 'EMAIL') return 'Email Valid (lowercase)';
+  if (cat === 'PILIHAN') {
+    return `${field.type.toUpperCase()} • ${(field.options || []).length} opsi${
+      field.required ? ' • Wajib' : ''
+    }`;
+  }
+  return `${field.type === 'paragraph' ? 'LONG_TEXT' : 'SHORT_TEXT'} • Huruf:${
+    field.text_case || 'NONE'
+  }${field.required ? ' • Wajib' : ''}`;
 }
 
 function createEmptyBAField(type = 'paragraph', tagKey = '') {
@@ -249,13 +272,17 @@ export function BATemplateManager() {
     setGeneratingTemplate(true);
     try {
       let extractedText = '';
+      let extractedHtml = '';
       const targetUrl = typeof overrideUrl === 'string' ? overrideUrl : draft.sourceUrl;
       if (!overrideUrl && draft.sourceMode === 'upload' && pendingFile) {
         const ext = (pendingFile.name.split('.').pop() || '').toLowerCase();
         if (ext === 'docx') {
-          extractedText = await extractTextFromDocx(pendingFile);
+          const docxOut = await extractDocxContent(pendingFile);
+          extractedText = docxOut.text;
+          extractedHtml = docxOut.html;
         } else if (['txt', 'md', 'html', 'htm', 'xml'].includes(ext)) {
           extractedText = await pendingFile.text();
+          if (ext === 'html' || ext === 'htm') extractedHtml = extractedText;
         }
         if (!extractedText) {
           pushToast('Tidak ditemukan teks pada file tersebut. Pastikan file valid.', 'warning');
@@ -269,15 +296,18 @@ export function BATemplateManager() {
         }
         if (getGasUrl()) {
           const res = await callGasApi('ba.readTemplateDoc', { doc_id: docId });
-          if (res?.ok && res?.data?.text) {
-            extractedText = res.data.text;
+          if (res?.ok && (res?.data?.text || res?.data?.html)) {
+            extractedText = res.data.text || '';
+            extractedHtml = res.data.html || '';
           } else {
             pushToast(res?.message || 'Gagal membaca Google Docs dari Apps Script.', 'warning');
           }
         } else {
           extractedText = draft.rawContent || '';
+          extractedHtml = draft.rawHtml || '';
+          setTemplateGenerated(true);
           pushToast(
-            'Mode lokal (tanpa Apps Script): menampilkan preview dari template tersimpan.',
+            'Mode lokal (tanpa Apps Script): menampilkan preview langsung dari Google Docs.',
             'info'
           );
         }
@@ -287,11 +317,12 @@ export function BATemplateManager() {
         return;
       }
 
-      if (extractedText) {
+      if (extractedText || extractedHtml) {
         const tags = extractPlaceholders(extractedText);
         setDraft((prev) => ({
           ...prev,
           rawContent: extractedText,
+          rawHtml: extractedHtml,
           detectedTags: tags.map((t) => t.key),
         }));
         setTemplateGenerated(true);
@@ -702,15 +733,28 @@ export function BATemplateManager() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                     <ScanText className="w-4 h-4 text-brand-600" />
-                    Preview Template &amp; Placeholder Terdeteksi ({detected.length} Tag)
+                    Preview Template Asli &amp; Placeholder Terdeteksi ({detected.length} Tag)
                   </span>
                   <Button size="sm" variant="soft" onClick={() => setSubTab('fields')}>
                     Lanjut ke Custom Form &amp; Pemetaan →
                   </Button>
                 </div>
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 max-h-60 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-slate-800 leading-relaxed">
-                  {draft.rawContent || 'Isi template kosong.'}
-                </div>
+                {draft.rawHtml ? (
+                  <div
+                    className="p-6 rounded-xl border border-slate-200 bg-white max-h-[55vh] overflow-y-auto text-xs sm:text-sm text-slate-900 shadow-inner"
+                    dangerouslySetInnerHTML={{ __html: draft.rawHtml }}
+                  />
+                ) : draft.sourceDocId ? (
+                  <iframe
+                    src={`https://docs.google.com/document/d/${draft.sourceDocId}/preview`}
+                    title="Preview Google Docs Template"
+                    className="w-full h-[55vh] rounded-xl border border-slate-200 bg-white"
+                  />
+                ) : (
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 max-h-60 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-slate-800 leading-relaxed">
+                    {draft.rawContent || 'Isi template kosong.'}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-1.5">
                   {detected.map((t) => {
                     const map = getTagMapping(t);
@@ -851,10 +895,7 @@ export function BATemplateManager() {
                               </select>
                             </div>
                           ) : (
-                            <span className="text-slate-600">
-                              {row.field?.type || 'paragraph'} •{' '}
-                              {row.field?.required ? 'Wajib diisi' : 'Opsional'}
-                            </span>
+                            <span className="text-slate-600">{describeFieldRule(row.field)}</span>
                           )}
                         </td>
                         <td className="px-3 py-2.5 align-top">
@@ -1142,42 +1183,212 @@ export function BATemplateManager() {
                 className={inputCls}
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-600">
-                Placeholder Key (<code className="font-mono">{'{{...}}'}</code>) *
-              </label>
-              <input
-                type="text"
-                required
-                value={fieldModal.field.tagKey || ''}
-                onChange={(e) =>
-                  setFieldModal((p) => ({
-                    ...p,
-                    field: { ...p.field, tagKey: e.target.value },
-                  }))
-                }
-                className={`${inputCls} font-mono`}
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-600">
+                  Placeholder Key (<code className="font-mono">{'{{...}}'}</code>) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fieldModal.field.tagKey || ''}
+                  onChange={(e) =>
+                    setFieldModal((p) => ({
+                      ...p,
+                      field: { ...p.field, tagKey: e.target.value },
+                    }))
+                  }
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-600">Jenis Isian Utama</label>
+                <select
+                  value={deriveUiCategory(fieldModal.field, false)}
+                  onChange={(e) => {
+                    const kind = e.target.value;
+                    setFieldModal((p) => {
+                      const f = { ...p.field };
+                      if (kind === 'TEKS') {
+                        f.type = 'short_text';
+                        f.inputFormat = 'PLAIN';
+                      } else if (kind === 'PILIHAN') {
+                        f.type = 'select';
+                        f.inputFormat = 'PLAIN';
+                        f.options = f.options || ['Opsi 1', 'Opsi 2'];
+                      } else if (kind === 'ANGKA') {
+                        f.type = 'number';
+                        f.inputFormat = 'PLAIN';
+                      } else if (kind === 'TANGGAL') {
+                        f.type = 'date';
+                        f.inputFormat = 'DATE';
+                      } else if (kind === 'WAKTU') {
+                        f.type = 'short_text';
+                        f.inputFormat = 'TIME';
+                      } else if (kind === 'EMAIL') {
+                        f.type = 'short_text';
+                        f.inputFormat = 'EMAIL';
+                        f.text_case = 'LOWER';
+                      }
+                      return { ...p, field: f };
+                    });
+                  }}
+                  className={inputCls}
+                >
+                  <option value="TEKS">TEKS (Singkat / Paragraf)</option>
+                  <option value="PILIHAN">PILIHAN (Dropdown / Radio / Checkbox)</option>
+                  <option value="ANGKA">ANGKA (Digit / Desimal)</option>
+                  <option value="TANGGAL">TANGGAL (DD MMMM YYYY)</option>
+                  <option value="WAKTU">WAKTU (HH:MM)</option>
+                  <option value="EMAIL">EMAIL (Valid + lowercase)</option>
+                </select>
+              </div>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-600">Tipe Input</label>
-              <select
-                value={fieldModal.field.type}
-                onChange={(e) =>
-                  setFieldModal((p) => ({
-                    ...p,
-                    field: { ...p.field, type: e.target.value },
-                  }))
-                }
-                className={inputCls}
-              >
-                {FIELD_TYPES.filter((t) => t.value !== 'file_upload').map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+
+            {deriveUiCategory(fieldModal.field, false) === 'TEKS' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Sub-Tipe Teks</label>
+                  <select
+                    value={fieldModal.field.type === 'paragraph' ? 'paragraph' : 'short_text'}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: { ...p.field, type: e.target.value },
+                      }))
+                    }
+                    className={inputCls}
+                  >
+                    <option value="short_text">Singkat (1 Baris)</option>
+                    <option value="paragraph">Paragraf (Multi-Baris)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Ketentuan Huruf</label>
+                  <select
+                    value={fieldModal.field.text_case || 'NONE'}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: { ...p.field, text_case: e.target.value },
+                      }))
+                    }
+                    className={inputCls}
+                  >
+                    <option value="NONE">Normal (Apa Adanya)</option>
+                    <option value="UPPER">UPPERCASE (KAPITAL SEMUA)</option>
+                    <option value="TITLE">Title Case (Besar Awal Kata)</option>
+                    <option value="LOWER">lowercase (huruf kecil)</option>
+                  </select>
+                </div>
+              </div>
+            ) : null}
+
+            {deriveUiCategory(fieldModal.field, false) === 'PILIHAN' ? (
+              <div className="space-y-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Model Pilihan</label>
+                  <select
+                    value={fieldModal.field.type}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: { ...p.field, type: e.target.value },
+                      }))
+                    }
+                    className={inputCls}
+                  >
+                    <option value="select">Dropdown</option>
+                    <option value="radio">Single Choice (Radio)</option>
+                    <option value="checkbox">Multiple Choice (Checkbox)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">
+                    Daftar Opsi (pisahkan dengan koma)
+                  </label>
+                  <input
+                    type="text"
+                    value={(fieldModal.field.options || []).join(', ')}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: {
+                          ...p.field,
+                          options: e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        },
+                      }))
+                    }
+                    placeholder="Opsi 1, Opsi 2, Opsi 3"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {deriveUiCategory(fieldModal.field, false) === 'ANGKA' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Min Digit</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={fieldModal.field.min_digit ?? ''}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: {
+                          ...p.field,
+                          min_digit: e.target.value ? Number(e.target.value) : undefined,
+                        },
+                      }))
+                    }
+                    className={inputCls}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Max Digit</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={fieldModal.field.max_digit ?? ''}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: {
+                          ...p.field,
+                          max_digit: e.target.value ? Number(e.target.value) : undefined,
+                        },
+                      }))
+                    }
+                    className={inputCls}
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer self-end pb-2">
+                  <input
+                    type="checkbox"
+                    checked={fieldModal.field.inputFormat === 'DECIMAL'}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: {
+                          ...p.field,
+                          inputFormat: e.target.checked ? 'DECIMAL' : 'PLAIN',
+                        },
+                      }))
+                    }
+                    className="accent-brand-600 w-4 h-4 rounded"
+                  />
+                  Pakai Koma / Desimal
+                </label>
+              </div>
+            ) : null}
+
             <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
               <input
                 type="checkbox"

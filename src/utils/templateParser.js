@@ -61,11 +61,105 @@ export function extractGoogleDocId(url = '') {
   return driveMatch ? driveMatch[1] : '';
 }
 
+function escapeHtml_(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function parseDocxParagraphXml_(pXml) {
+  const jcMatch = pXml.match(/<w:jc\b[^>]*w:val="([^"]+)"/);
+  const align = jcMatch ? jcMatch[1] : '';
+  const alignCss =
+    align === 'center'
+      ? 'text-align:center;'
+      : align === 'right'
+      ? 'text-align:right;'
+      : align === 'both'
+      ? 'text-align:justify;'
+      : '';
+
+  const runs = pXml.match(/<w:r\b[\s\S]*?<\/w:r>/g) || [];
+  let innerHtml = '';
+  let plain = '';
+
+  runs.forEach((rXml) => {
+    const tMatches = rXml.match(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g) || [];
+    const rText = tMatches
+      .map((t) =>
+        t
+          .replace(/<w:t\b[^>]*>/, '')
+          .replace(/<\/w:t>/, '')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+      )
+      .join('');
+    if (!rText) return;
+    plain += rText;
+    let htmlChunk = escapeHtml_(rText);
+    if (/<w:b\b(?![^>]*w:val="0")/.test(rXml)) htmlChunk = `<strong>${htmlChunk}</strong>`;
+    if (/<w:i\b(?![^>]*w:val="0")/.test(rXml)) htmlChunk = `<em>${htmlChunk}</em>`;
+    if (/<w:u\b(?![^>]*w:val="none")/.test(rXml)) htmlChunk = `<u>${htmlChunk}</u>`;
+    innerHtml += htmlChunk;
+  });
+
+  if (!innerHtml) return { html: '<p style="margin:4px 0;">&nbsp;</p>', plain: '' };
+  return {
+    html: `<p style="margin:4px 0;line-height:1.5;${alignCss}">${innerHtml}</p>`,
+    plain,
+  };
+}
+
+function docxXmlToHtmlAndText_(xmlText) {
+  const bodyMatch = xmlText.match(/<w:body>([\s\S]*?)<\/w:body>/);
+  const body = bodyMatch ? bodyMatch[1] : xmlText;
+  const blocks = body.match(/<w:tbl\b[\s\S]*?<\/w:tbl>|<w:p\b[\s\S]*?<\/w:p>/g) || [];
+  const htmlParts = [];
+  const plainParts = [];
+
+  blocks.forEach((blk) => {
+    if (blk.startsWith('<w:tbl')) {
+      const rows = blk.match(/<w:tr\b[\s\S]*?<\/w:tr>/g) || [];
+      const rowsHtml = rows
+        .map((tr) => {
+          const cells = tr.match(/<w:tc\b[\s\S]*?<\/w:tc>/g) || [];
+          const cellsHtml = cells
+            .map((tc) => {
+              const ps = tc.match(/<w:p\b[\s\S]*?<\/w:p>/g) || [];
+              const cellOut = ps.map(parseDocxParagraphXml_);
+              plainParts.push(cellOut.map((x) => x.plain).join(' '));
+              return `<td style="border:1px solid #cbd5e1;padding:6px 8px;vertical-align:top;">${cellOut
+                .map((x) => x.html)
+                .join('')}</td>`;
+            })
+            .join('');
+          return `<tr>${cellsHtml}</tr>`;
+        })
+        .join('');
+      htmlParts.push(
+        `<table style="width:100%;border-collapse:collapse;margin:8px 0;font-size:12px;">${rowsHtml}</table>`
+      );
+    } else {
+      const pOut = parseDocxParagraphXml_(blk);
+      htmlParts.push(pOut.html);
+      if (pOut.plain) plainParts.push(pOut.plain);
+    }
+  });
+
+  return {
+    html: `<div class="docx-preview" style="font-family:inherit;color:#0f172a;">${htmlParts.join(
+      ''
+    )}</div>`,
+    text: plainParts.join('\n').trim(),
+  };
+}
+
 /**
- * Mengekstrak teks mentah dari file .docx (ZIP berisi word/document.xml) di browser
- * menggunakan DecompressionStream bawaan browser tanpa library tambahan.
+ * Mengekstrak teks mentah & HTML terformat dari file .docx (ZIP berisi word/document.xml) di browser.
  */
-export async function extractTextFromDocx(file) {
+export async function extractDocxContent(file) {
   const buf = await file.arrayBuffer();
   const view = new DataView(buf);
   const bytes = new Uint8Array(buf);
@@ -73,7 +167,6 @@ export async function extractTextFromDocx(file) {
   let offset = 0;
 
   while (offset + 30 < bytes.length) {
-    // Local file header signature 0x04034b50
     if (view.getUint32(offset, true) !== 0x04034b50) break;
     const method = view.getUint16(offset + 8, true);
     const compSize = view.getUint32(offset + 18, true);
@@ -95,20 +188,18 @@ export async function extractTextFromDocx(file) {
         xmlText = await new Response(stream).text();
       }
       if (xmlText) {
-        // Pisahkan paragraf dengan newline dan buang tag XML
-        return xmlText
-          .replace(/<\/w:p>/g, '\n')
-          .replace(/<[^>]+>/g, '')
-          .replace(/&amp;/g, '&')
-          .replace(/&lt;/g, '<')
-          .replace(/&gt;/g, '>')
-          .trim();
+        return docxXmlToHtmlAndText_(xmlText);
       }
     }
     if (compSize === 0 && method === 8) break;
     offset = dataEnd;
   }
-  return '';
+  return { html: '', text: '' };
+}
+
+export async function extractTextFromDocx(file) {
+  const { text } = await extractDocxContent(file);
+  return text;
 }
 
 export function keyToLabel(key = '') {
