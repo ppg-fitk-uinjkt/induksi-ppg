@@ -670,6 +670,8 @@ export function AppProvider({ children }) {
       ba_reporter_scheme: x.baReporterScheme || 'facilitator',
       task_folder_url: x.taskFolderUrl || '',
       recording_folder_url: x.recordingFolderUrl || '',
+      kelas_task_urls_json: JSON.stringify(x.kelasTaskUrls || {}),
+      kelas_recording_urls_json: JSON.stringify(x.kelasRecordingUrls || {}),
       status: x.status || 'draft',
       drive_folder_id: x.driveFolderId || '',
       tasks_folder_id: x.tasksFolderId || '',

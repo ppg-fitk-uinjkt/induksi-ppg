@@ -17,7 +17,7 @@
 
 var SCHEMAS_ = {
   Users: ['id', 'account_no', 'nim', 'password_hash', 'nik_last4', 'full_name', 'role', 'email', 'prodi', 'kelas', 'nama_wali_kelas', 'nomor_wali_kelas', 'source', 'is_active', 'created_at'],
-  Induksi: ['id', 'code', 'title', 'description', 'start_at', 'end_at', 'location_name', 'lat', 'lng', 'radius_m', 'attendance_mode', 'ba_reporter_scheme', 'task_folder_url', 'recording_folder_url', 'status', 'drive_folder_id', 'tasks_folder_id', 'ba_folder_id', 'created_by'],
+  Induksi: ['id', 'code', 'title', 'description', 'start_at', 'end_at', 'location_name', 'lat', 'lng', 'radius_m', 'attendance_mode', 'ba_reporter_scheme', 'task_folder_url', 'recording_folder_url', 'kelas_task_urls_json', 'kelas_recording_urls_json', 'status', 'drive_folder_id', 'tasks_folder_id', 'ba_folder_id', 'created_by'],
   Plotting: ['id', 'induksi_id', 'facilitator_id', 'participant_id', 'is_ketua_kelas', 'participant_folder_id', 'assigned_at', 'assigned_by'],
   Attendance: ['id', 'induksi_id', 'participant_id', 'mode', 'status', 'recorded_by', 'lat', 'lng', 'accuracy_m', 'distance_m', 'is_within_radius', 'note', 'recorded_at'],
   Assignments: ['id', 'induksi_id', 'code', 'title', 'description', 'due_at', 'max_score', 'max_edits', 'allow_revision', 'status', 'fields_json', 'created_at', 'updated_at'],
@@ -933,6 +933,8 @@ function pullAllDatabase_() {
       baReporterScheme: r.ba_reporter_scheme || 'inherit',
       taskFolderUrl: r.task_folder_url || '',
       recordingFolderUrl: r.recording_folder_url || '',
+      kelasTaskUrls: safeParse(r.kelas_task_urls_json, {}),
+      kelasRecordingUrls: safeParse(r.kelas_recording_urls_json, {}),
       driveFolderId: r.drive_folder_id || '',
       tasksFolderId: r.tasks_folder_id || '',
       baFolderId: r.ba_folder_id || '',
@@ -951,6 +953,7 @@ function pullAllDatabase_() {
       induksiId: r.induksi_id,
       facilitatorId: r.facilitator_id,
       participantId: r.participant_id,
+      participantFolderId: r.participant_folder_id || '',
     };
   });
 
