@@ -76,6 +76,7 @@ SYSTEM_KEYS_LOWER.set('nama fasilitator', 'Nama Dosen');
 function deriveUiCategory(field, isSystem) {
   if (isSystem) return 'SISTEM';
   if (!field) return 'TEKS';
+  if (field.type === 'file_upload') return 'UPLOAD';
   if (field.inputFormat === 'EMAIL') return 'EMAIL';
   if (field.inputFormat === 'TIME') return 'WAKTU';
   if (field.type === 'number') return 'ANGKA';
@@ -87,6 +88,9 @@ function deriveUiCategory(field, isSystem) {
 function describeFieldRule(field) {
   if (!field) return '-';
   const cat = deriveUiCategory(field, false);
+  if (cat === 'UPLOAD') {
+    return `Upload (${field.accept || '.pdf,.jpg,.png'}, maks ${field.maxSizeMb || 5} MB)`;
+  }
   if (cat === 'ANGKA') {
     return `Angka (${field.inputFormat === 'DECIMAL' ? 'Bisa Koma/Desimal' : 'Bilangan Bulat'} • ${
       field.min_digit || 0
@@ -1231,6 +1235,11 @@ export function BATemplateManager() {
                         f.type = 'short_text';
                         f.inputFormat = 'EMAIL';
                         f.text_case = 'LOWER';
+                      } else if (kind === 'UPLOAD') {
+                        f.type = 'file_upload';
+                        f.inputFormat = 'PLAIN';
+                        f.accept = f.accept || '.pdf,.png,.jpg';
+                        f.maxSizeMb = f.maxSizeMb || 5;
                       }
                       return { ...p, field: f };
                     });
@@ -1243,9 +1252,46 @@ export function BATemplateManager() {
                   <option value="TANGGAL">TANGGAL (DD MMMM YYYY)</option>
                   <option value="WAKTU">WAKTU (HH:MM)</option>
                   <option value="EMAIL">EMAIL (Valid + lowercase)</option>
+                  <option value="UPLOAD">UPLOAD (Unggah Berkas / Lampiran)</option>
                 </select>
               </div>
             </div>
+
+            {deriveUiCategory(fieldModal.field, false) === 'UPLOAD' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Ekstensi Diizinkan</label>
+                  <input
+                    type="text"
+                    value={fieldModal.field.accept || '.pdf,.png,.jpg'}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: { ...p.field, accept: e.target.value },
+                      }))
+                    }
+                    placeholder=".pdf,.png,.jpg"
+                    className={inputCls}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-600">Maksimal Ukuran (MB)</label>
+                  <input
+                    type="number"
+                    min={0.5}
+                    step={0.5}
+                    value={fieldModal.field.maxSizeMb ?? 5}
+                    onChange={(e) =>
+                      setFieldModal((p) => ({
+                        ...p,
+                        field: { ...p.field, maxSizeMb: Number(e.target.value) || 5 },
+                      }))
+                    }
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            ) : null}
 
             {deriveUiCategory(fieldModal.field, false) === 'TEKS' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">

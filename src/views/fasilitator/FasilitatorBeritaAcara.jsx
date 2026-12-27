@@ -70,6 +70,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const [execDuration, setExecDuration] = useState('8 Jam');
   const [previewBA, setPreviewBA] = useState(null);
   const [manualValues, setManualValues] = useState({});
+  const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
   const [sigConfig, setSigConfig] = useState(() => ({
     widthPx: 160,
@@ -334,6 +335,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         execDuration,
       },
       manualValues,
+      manualFiles,
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
       renderedText: renderTemplateString(effectiveTemplate.rawContent || '', valueMap),
@@ -463,7 +465,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-600">
-                      Hari &amp; Tanggal Pelaksanaan
+                      Tanggal Pelaksanaan Lengkap
                     </label>
                     <input
                       type="date"
@@ -493,12 +495,26 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                     />
                   </div>
                 </div>
+                {(() => {
+                  const split = getInduksiScheduleParts(effectiveSignedIso);
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-600">
+                      <span className="font-bold text-brand-700">Auto-Split Sistem:</span>
+                      <Badge tone="neutral">Hari: {split.hari}</Badge>
+                      <Badge tone="neutral">Tanggal: {split.tanggal}</Badge>
+                      <Badge tone="neutral">Bulan: {split.bulan}</Badge>
+                      <Badge tone="neutral">Tahun: {split.tahun}</Badge>
+                    </div>
+                  );
+                })()}
               </Card>
 
               <DynamicFormRenderer
                 fields={effectiveTemplate.extraFields}
                 values={manualValues}
+                files={manualFiles}
                 onChange={setManualValues}
+                onFilesChange={setManualFiles}
               />
 
               <div className="flex justify-end">
