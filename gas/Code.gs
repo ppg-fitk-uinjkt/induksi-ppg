@@ -129,13 +129,16 @@ function ensureInduksiFolders_(induksiCode, induksiTitle) {
   getOrCreateFolder_(sessionFolder, '02_Absensi');
   const tasksFolder = getOrCreateFolder_(sessionFolder, '03_Tugas_Mahasiswa');
   const baFolder = getOrCreateFolder_(sessionFolder, '04_Berita_Acara');
-  getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi');
+  const docsFolder = getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi');
 
   return {
     drive_folder_id: sessionFolder.getId(),
+    drive_folder_url: sessionFolder.getUrl(),
     tasks_folder_id: tasksFolder.getId(),
     tasks_folder_url: tasksFolder.getUrl(),
     ba_folder_id: baFolder.getId(),
+    ba_folder_url: baFolder.getUrl(),
+    recording_folder_url: docsFolder.getUrl(),
   };
 }
 
@@ -144,6 +147,27 @@ function ensureParticipantFolder_(tasksFolderId, accountNo, fullName) {
   const folderName = accountNo + ' - ' + fullName;
   const pFolder = getOrCreateFolder_(tasksFolder, folderName);
   return pFolder.getId();
+}
+
+function ensurePlottingFoldersBatch_(payload) {
+  const tasksFolderId = payload.tasks_folder_id;
+  if (!tasksFolderId) {
+    throw new Error('tasks_folder_id belum tersedia untuk sesi ini.');
+  }
+  const tasksFolder = DriveApp.getFolderById(tasksFolderId);
+  const items = payload.items || [];
+  const results = [];
+  items.forEach(function (it) {
+    const folderName = String(it.account_no || '') + ' - ' + String(it.full_name || '');
+    const pFolder = getOrCreateFolder_(tasksFolder, folderName);
+    results.push({
+      id: it.plotting_id,
+      participant_id: it.participant_id,
+      participant_folder_id: pFolder.getId(),
+      participant_folder_url: pFolder.getUrl(),
+    });
+  });
+  return { count: results.length, folders: results };
 }
 
 function uploadBase64File_(folderId, fileName, mimeType, base64Data) {
@@ -496,6 +520,9 @@ function pullAllDatabase_() {
       baReporterScheme: r.ba_reporter_scheme || 'inherit',
       taskFolderUrl: r.task_folder_url || '',
       recordingFolderUrl: r.recording_folder_url || '',
+      driveFolderId: r.drive_folder_id || '',
+      tasksFolderId: r.tasks_folder_id || '',
+      baFolderId: r.ba_folder_id || '',
       status: r.status || 'open',
     };
   });
@@ -745,6 +772,10 @@ function doPost(e) {
       case 'plotting.ensureParticipantFolder': {
         const id = ensureParticipantFolder_(payload.tasks_folder_id, payload.account_no, payload.full_name);
         return jsonResponse_(true, 'Folder peserta siap', { participant_folder_id: id });
+      }
+      case 'plotting.ensureFoldersBatch': {
+        const batchOut = ensurePlottingFoldersBatch_(payload);
+        return jsonResponse_(true, 'Folder peserta batch dibuat di Google Drive', batchOut);
       }
       case 'submission.uploadFile': {
         const meta = uploadBase64File_(

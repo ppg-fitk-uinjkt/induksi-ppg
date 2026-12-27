@@ -600,6 +600,8 @@ export function AppProvider({ children }) {
   // --- ADMIN: INDUKSI & PLOTTING ---
   const ensureAutoDriveLinks = (item) => {
     if (item.status !== 'open') return item;
+    // Jika GAS terhubung, jangan buat URL palsu; folder dibuat asli oleh Google Apps Script
+    if (getGasUrl()) return item;
     const slug = slugify(item.code || item.title || 'induksi');
     return {
       ...item,
@@ -637,6 +639,129 @@ export function AppProvider({ children }) {
     [currentUser?.id]
   );
 
+  const provisionDriveFolders = useCallback(
+    async (induksiObj, plotsToProvision = []) => {
+      if (!getGasUrl() || !induksiObj?.code) return null;
+      try {
+        const res = await callGasApi('induksi.createFolders', {
+          code: induksiObj.code,
+          title: induksiObj.title || induksiObj.code,
+        });
+        if (!res?.ok || !res?.data) return null;
+
+        const d = res.data;
+        const enriched = {
+          ...induksiObj,
+          driveFolderId: d.drive_folder_id || induksiObj.driveFolderId || '',
+          tasksFolderId: d.tasks_folder_id || induksiObj.tasksFolderId || '',
+          baFolderId: d.ba_folder_id || induksiObj.baFolderId || '',
+          taskFolderUrl:
+            induksiObj.taskFolderUrl && !induksiObj.taskFolderUrl.includes('auto-')
+              ? induksiObj.taskFolderUrl
+              : d.tasks_folder_url || '',
+          recordingFolderUrl:
+            induksiObj.recordingFolderUrl && !induksiObj.recordingFolderUrl.includes('auto-')
+              ? induksiObj.recordingFolderUrl
+              : d.recording_folder_url || '',
+        };
+
+        setData((prev) => ({
+          ...prev,
+          induksiList: prev.induksiList.map((x) => (x.id === enriched.id ? enriched : x)),
+        }));
+
+        await callGasApi('entity.upsert', {
+          sheet: 'Induksi',
+          keyCol: 'id',
+          record: toInduksiRecord(enriched),
+        });
+
+        // Buat folder masing-masing peserta di dalam 03_Tugas_Mahasiswa
+        if (enriched.tasksFolderId && plotsToProvision.length > 0) {
+          const userMap = new Map(data.users.map((u) => [u.id, u]));
+          const items = plotsToProvision
+            .map((p) => {
+              const u = userMap.get(p.participantId);
+              if (!u) return null;
+              return {
+                plotting_id: p.id,
+                participant_id: p.participantId,
+                account_no: u.accountNo,
+                full_name: u.fullName,
+              };
+            })
+            .filter(Boolean);
+
+          if (items.length > 0) {
+            const pRes = await callGasApi('plotting.ensureFoldersBatch', {
+              tasks_folder_id: enriched.tasksFolderId,
+              items,
+            });
+            if (pRes?.ok && Array.isArray(pRes?.data?.folders)) {
+              const folderByPlotId = new Map(
+                pRes.data.folders.map((f) => [f.id, f.participant_folder_id])
+              );
+              const updatedPlots = plotsToProvision.map((p) => ({
+                ...p,
+                participantFolderId: folderByPlotId.get(p.id) || p.participantFolderId || '',
+              }));
+              setData((prev) => ({
+                ...prev,
+                plotting: prev.plotting.map((p) =>
+                  folderByPlotId.has(p.id)
+                    ? { ...p, participantFolderId: folderByPlotId.get(p.id) }
+                    : p
+                ),
+              }));
+              await callGasApi('entity.upsertBatch', {
+                sheet: 'Plotting',
+                keyCol: 'id',
+                records: updatedPlots.map((p) => ({
+                  id: p.id,
+                  induksi_id: p.induksiId,
+                  facilitator_id: p.facilitatorId,
+                  participant_id: p.participantId,
+                  is_ketua_kelas: data.ketuaKelasByInduksi?.[enriched.id] === p.participantId,
+                  participant_folder_id: p.participantFolderId || '',
+                  assigned_at: p.assignedAt || nowWibIso(),
+                  assigned_by: p.assignedBy || currentUser?.id || 'adm-1',
+                })),
+              });
+            }
+          }
+        }
+
+        return enriched;
+      } catch (err) {
+        pushToast(`Gagal membuat folder Google Drive: ${err.message}`, 'warning');
+        return null;
+      }
+    },
+    [data.users, data.ketuaKelasByInduksi, currentUser?.id, pushToast, toInduksiRecord]
+  );
+
+  const syncDriveFoldersForInduksi = useCallback(
+    async (induksiId) => {
+      const ind = data.induksiList.find((x) => x.id === induksiId);
+      if (!ind) return false;
+      if (!getGasUrl()) {
+        pushToast('Hubungkan VITE_GAS_WEBAPP_URL terlebih dahulu untuk membuat folder asli di Google Drive.', 'warning');
+        return false;
+      }
+      const plots = data.plotting.filter((p) => p.induksiId === induksiId);
+      const res = await provisionDriveFolders(ind, plots);
+      if (res) {
+        pushToast(
+          `Folder Google Drive "${ind.code}" & ${plots.length} folder peserta berhasil dibuat/disinkronkan.`,
+          'success'
+        );
+        return true;
+      }
+      return false;
+    },
+    [data.induksiList, data.plotting, provisionDriveFolders, pushToast]
+  );
+
   const saveInduksi = useCallback(
     (item) => {
       const prepared = ensureAutoDriveLinks({
@@ -655,9 +780,13 @@ export function AppProvider({ children }) {
         keyCol: 'id',
         record: toInduksiRecord(prepared),
       });
-      pushToast(`Sesi "${item.code}" berhasil disimpan & link folder Drive disiapkan.`, 'success');
+      if (getGasUrl() && prepared.status === 'open') {
+        const plots = data.plotting.filter((p) => p.induksiId === prepared.id);
+        provisionDriveFolders(prepared, plots);
+      }
+      pushToast(`Sesi "${item.code}" berhasil disimpan & folder Drive disiapkan.`, 'success');
     },
-    [pushToast, pushToGas, toInduksiRecord]
+    [data.plotting, pushToast, pushToGas, toInduksiRecord, provisionDriveFolders]
   );
 
   const updateInduksiPatch = useCallback(
@@ -676,10 +805,14 @@ export function AppProvider({ children }) {
           keyCol: 'id',
           record: toInduksiRecord(updated),
         });
+        if (getGasUrl() && updated.status === 'open' && !updated.driveFolderId) {
+          const plots = data.plotting.filter((p) => p.induksiId === updated.id);
+          provisionDriveFolders(updated, plots);
+        }
       }
       if (toastMsg) pushToast(toastMsg, 'success');
     },
-    [data.induksiList, pushToast, pushToGas, toInduksiRecord]
+    [data.induksiList, data.plotting, pushToast, pushToGas, toInduksiRecord, provisionDriveFolders]
   );
 
   const assignPlotting = useCallback(
@@ -1363,6 +1496,7 @@ export function AppProvider({ children }) {
     setKetuaKelas,
     saveInduksi,
     updateInduksiPatch,
+    syncDriveFoldersForInduksi,
     assignPlotting,
     removePlotting,
     importPlottingBatch,
