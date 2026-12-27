@@ -428,7 +428,11 @@ export function AppProvider({ children }) {
           ? prev.users.map((u) => (u.id === savedUser.id ? savedUser : u))
           : [...prev.users, savedUser],
       }));
-      pushToGas('users.upsertBatch', { users: [savedUser] });
+      const gasUser = { ...savedUser };
+      if (!gasUser.nik || String(gasUser.nik).includes('•')) {
+        delete gasUser.nik;
+      }
+      pushToGas('users.upsertBatch', { users: [gasUser] });
       pushToast(`Akun "${userPayload.fullName}" berhasil disimpan.`, 'success');
       return true;
     },
@@ -444,7 +448,11 @@ export function AppProvider({ children }) {
         users: prev.users.map((u) => (u.id === userId ? { ...u, isActive: u.isActive === false } : u)),
       }));
       if (updatedUser) {
-        pushToGas('users.upsertBatch', { users: [updatedUser] });
+        const gasUser = { ...updatedUser };
+        if (!gasUser.nik || String(gasUser.nik).includes('•')) {
+          delete gasUser.nik;
+        }
+        pushToGas('users.upsertBatch', { users: [gasUser] });
       }
       pushToast('Status akun berhasil diperbarui.', 'info');
     },

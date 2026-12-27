@@ -437,18 +437,45 @@ function authenticateUser_(accountNo, password) {
     return headers.indexOf(col);
   };
   const passHash = sha256Hex_(passStr);
+  const passNoZero = /^\d+$/.test(passStr) ? passStr.replace(/^0+/, '') : passStr;
+  const passHashNoZero = passNoZero !== passStr ? sha256Hex_(passNoZero) : passHash;
+  const normAccNoZero = /^\d+$/.test(normAccount) ? normAccount.replace(/^0+/, '') : normAccount;
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
-    const rowAcc = String(row[idx('account_no')] || '').trim().toLowerCase();
+    const rowAccRaw = String(row[idx('account_no')] || '').trim();
+    const rowAcc = rowAccRaw.toLowerCase();
+    const rowAccNoZero = /^\d+$/.test(rowAcc) ? rowAcc.replace(/^0+/, '') : rowAcc;
     const rowHash = String(row[idx('password_hash')] || '').trim();
+    const rowNikLast4 = String(row[idx('nik_last4')] || '').trim();
+    const rowRole = String(row[idx('role')] || 'peserta').trim();
     const isActive = row[idx('is_active')] !== false && String(row[idx('is_active')]).toUpperCase() !== 'FALSE';
-    if (rowAcc === normAccount && isActive && (rowHash === passHash || rowHash === passStr)) {
+
+    const accMatched = rowAcc === normAccount || (normAccNoZero && rowAccNoZero === normAccNoZero);
+    const corruptedMaskHash = rowNikLast4 ? sha256Hex_('••••' + rowNikLast4) : '';
+    const autoHealDosen =
+      rowRole === 'fasilitator' &&
+      corruptedMaskHash &&
+      rowHash === corruptedMaskHash &&
+      (passStr === rowAccRaw || passNoZero === rowAccNoZero);
+
+    const passMatched =
+      rowHash === passHash ||
+      rowHash === passHashNoZero ||
+      rowHash === passStr ||
+      autoHealDosen;
+
+    if (accMatched && isActive && passMatched) {
+      if (autoHealDosen) {
+        try {
+          sheet.getRange(r + 1, idx('password_hash') + 1).setValue(passHash);
+        } catch (e) {}
+      }
       return {
         id: row[idx('id')],
-        accountNo: row[idx('account_no')],
+        accountNo: rowAccRaw,
         fullName: row[idx('full_name')],
-        role: row[idx('role')],
+        role: rowRole,
         email: row[idx('email')],
         prodi: row[idx('prodi')],
         isActive: true,
@@ -613,15 +640,36 @@ function deleteSheetRowsByCol_(sheetName, colName, matchValue) {
 
 function upsertUsersBatch_(usersArray) {
   const list = usersArray || [];
+  const existingById = {};
+  try {
+    readSheetObjects_('Users').forEach(function (r) {
+      if (r.id) existingById[String(r.id)] = r;
+    });
+  } catch (e) {}
+
   const records = list.map(function (u) {
-    const passRaw = String(u.nik || u.password || u.accountNo || '').trim();
-    const nikLast4 = passRaw.length >= 4 ? passRaw.slice(-4) : passRaw;
+    const prev = existingById[String(u.id)] || {};
+    const rawCandidate = String(u.nik || u.password || '').trim();
+    const isMasked = !rawCandidate || rawCandidate.indexOf('•') >= 0;
+    const passRaw = !isMasked
+      ? rawCandidate
+      : !prev.password_hash
+      ? String(u.accountNo || '').trim()
+      : '';
+    const nikLast4 = !isMasked
+      ? (passRaw.length >= 4 ? passRaw.slice(-4) : passRaw)
+      : (prev.nik_last4 || (passRaw.length >= 4 ? passRaw.slice(-4) : passRaw));
+    const finalHash = u.password_hash
+      ? u.password_hash
+      : !isMasked && passRaw
+      ? sha256Hex_(passRaw)
+      : prev.password_hash || (passRaw ? sha256Hex_(passRaw) : '');
     return {
       id: u.id,
       account_no: String(u.accountNo || ''),
       nim: String(u.nim || u.accountNo || ''),
-      password_hash: u.password_hash || (passRaw ? sha256Hex_(passRaw) : ''),
-      nik_last4: String(nikLast4),
+      password_hash: finalHash,
+      nik_last4: String(nikLast4 || ''),
       full_name: u.fullName,
       role: u.role,
       email: u.email || '',
