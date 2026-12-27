@@ -173,33 +173,22 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
   const docsFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi'));
 
   const classes = Array.isArray(classesList) ? classesList : [];
-  // Catatan: 04_Berita_Acara tidak memakai subfolder per kelas (1 file BA per kelas langsung di dalamnya)
-  const mainFolders = [adminFolder, absensiFolder, tasksFolder, docsFolder];
+  // Hanya Tugas (03_Tugas_Mahasiswa) & Rekaman (05_Lampiran_&_Dokumentasi) yang memiliki subfolder per kelas.
+  // 04_Berita_Acara hanya 1 folder langsung berisi file PDF (tanpa subfolder kelas).
   const kelasTaskUrls = {};
   const kelasRecordingUrls = {};
   const kelasFolders = [];
   classes.forEach(function (kelasName) {
     const cleanKelas = String(kelasName || '').trim();
     if (!cleanKelas) return;
-    let tId = '';
-    let tUrl = '';
-    let rId = '';
-    let rUrl = '';
-    mainFolders.forEach(function (parent, idx) {
-      const sub = getOrCreateFolder_(parent, cleanKelas);
-      if (idx === 2) {
-        shareFolderView_(sub);
-        tId = sub.getId();
-        tUrl = sub.getUrl();
-        kelasTaskUrls[cleanKelas] = tUrl;
-      }
-      if (idx === 3) {
-        shareFolderView_(sub);
-        rId = sub.getId();
-        rUrl = sub.getUrl();
-        kelasRecordingUrls[cleanKelas] = rUrl;
-      }
-    });
+    const tSub = shareFolderView_(getOrCreateFolder_(tasksFolder, cleanKelas));
+    const rSub = shareFolderView_(getOrCreateFolder_(docsFolder, cleanKelas));
+    const tId = tSub.getId();
+    const tUrl = tSub.getUrl();
+    const rId = rSub.getId();
+    const rUrl = rSub.getUrl();
+    kelasTaskUrls[cleanKelas] = tUrl;
+    kelasRecordingUrls[cleanKelas] = rUrl;
     kelasFolders.push({
       kelas: cleanKelas,
       task_folder_id: tId,
@@ -1563,6 +1552,17 @@ function sendBaEmailNotification_(payload) {
       }
     }
 
+    // Bersihkan seluruh file preview TEMP setelah PDF resmi terbit ke 04_Berita_Acara
+    if (Array.isArray(payload.temp_preview_ids)) {
+      payload.temp_preview_ids.forEach(function (tid) {
+        if (tid && String(tid) !== String(pdfFileId)) {
+          try {
+            DriveApp.getFileById(tid).setTrashed(true);
+          } catch (err) {}
+        }
+      });
+    }
+
     if (payload.ba_id && pdfFileId) {
       const existingBas = readSheetObjects_('BeritaAcara');
       const hasBaRow = existingBas.some(function (b) {
@@ -1745,11 +1745,24 @@ function doPost(e) {
         return jsonResponse_(true, 'Notifikasi email Berita Acara diproses', mailRes);
       }
       case 'ba.generateFromTemplate': {
-        // Preview sementara disimpan di rootFolder agar folder 04_Berita_Acara hanya berisi BA resmi yang sudah diterbitkan
+        // Preview sementara disimpan di folder _TEMP_Preview dan otomatis masuk sampah saat preview baru/terbit
         const isPreview = String(payload.output_name || '').indexOf('Preview_') === 0;
-        const targetFolder = isPreview
-          ? (getConfig_().rootFolderId || payload.ba_folder_id)
-          : (payload.ba_folder_id || getConfig_().rootFolderId);
+        let targetFolder = payload.ba_folder_id || getConfig_().rootFolderId;
+        if (isPreview) {
+          if (payload.prev_preview_file_id) {
+            try {
+              DriveApp.getFileById(payload.prev_preview_file_id).setTrashed(true);
+            } catch (err) {}
+          }
+          const rootId = getConfig_().rootFolderId;
+          if (rootId) {
+            try {
+              targetFolder = getOrCreateFolder_(DriveApp.getFolderById(rootId), '_TEMP_Preview').getId();
+            } catch (err) {
+              targetFolder = rootId;
+            }
+          }
+        }
         const out = generateBaFromGoogleDoc_(
           payload.template_doc_id,
           targetFolder,

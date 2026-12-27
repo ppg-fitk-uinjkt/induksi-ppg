@@ -1633,6 +1633,7 @@ export function AppProvider({ children }) {
             induksi_id: saved.induksiId,
             kelas_name: saved.autoSnapshot?.kelasName || '',
             existing_pdf_file_id: saved.driveFileId || '',
+            temp_preview_ids: saved.tempPreviewIds || [],
             recipient_email: recipientEmail,
             recipient_name: recipientName,
             doc_number: saved.docNumber,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileText,
   Sparkles,
@@ -79,6 +79,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfFileId, setPdfFileId] = useState('');
   const [pdfGenerating, setPdfGenerating] = useState(false);
+  const lastPreviewFileIdRef = useRef('');
+  const tempPreviewIdsRef = useRef([]);
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
@@ -404,6 +406,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         template_doc_id: effectiveTemplate.sourceDocId,
         ba_folder_id: sessionObj?.baFolderId || '',
         output_name: `Preview_BA_${sessionObj?.code || 'Induksi'}_${Date.now()}`,
+        prev_preview_file_id: lastPreviewFileIdRef.current || '',
         replacements: signatureOnly ? {} : previewValueMap,
         signature_base64: signatureData || '',
         sig_width_px: sigConfig.widthPx || 160,
@@ -420,6 +423,10 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       });
       if (res?.ok && res?.data?.preview_url) {
         setPdfPreviewUrl(res.data.preview_url);
+        if (res.data.pdf_file_id) {
+          lastPreviewFileIdRef.current = res.data.pdf_file_id;
+          tempPreviewIdsRef.current.push(res.data.pdf_file_id);
+        }
         if (!signatureOnly && res.data.pdf_file_id) {
           setPdfFileId(res.data.pdf_file_id);
         }
@@ -594,6 +601,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       signatureConfig: sigConfig,
       driveFileId: pdfFileId || '',
       driveUrl: pdfFileId ? `https://drive.google.com/uc?export=download&id=${pdfFileId}` : '',
+      tempPreviewIds: [...tempPreviewIdsRef.current],
       replacements: valueMap,
       renderedText: renderTemplateString(effectiveTemplate.rawContent || '', valueMap),
     });
@@ -605,6 +613,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     setSignatureData('');
     setPdfPreviewUrl('');
     setPdfFileId('');
+    lastPreviewFileIdRef.current = '';
+    tempPreviewIdsRef.current = [];
     setPreviewBA(saved ? { ...saved, pdfPreviewUrl: issuedPreviewUrl } : null);
   };
 
