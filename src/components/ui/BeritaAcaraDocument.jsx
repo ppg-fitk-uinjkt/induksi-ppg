@@ -62,6 +62,7 @@ export function BeritaAcaraDocument({
   beritaAcara,
   verificationBaseUrl = '',
   onOpenVerification,
+  pdfPreviewUrl = '',
 }) {
   if (!template || !beritaAcara) return null;
   const snap = beritaAcara.autoSnapshot || {};
@@ -311,8 +312,33 @@ export function BeritaAcaraDocument({
     </div>
   );
 
-  // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs),
-  // HANYA mengganti placeholder {{}} di dalam HTML aslinya tanpa mengubah format/struktur template!
+  // Prioritas 1: Jika sudah ada PDF hasil generate asli dari Google Docs, tampilkan PDF asli tersebut
+  if (pdfPreviewUrl) {
+    return (
+      <div className="print-only-area bg-white border border-slate-300 rounded-2xl overflow-hidden shadow-sm">
+        <iframe
+          src={pdfPreviewUrl}
+          title="Preview PDF Resmi Berita Acara"
+          className="w-full h-[78vh] bg-white"
+        />
+      </div>
+    );
+  }
+
+  // Prioritas 2: Jika menggunakan Google Docs ID, tampilkan dokumen asli Google Docs (/preview) agar tata letak 100% sesuai file
+  if (template.sourceDocId) {
+    return (
+      <div className="print-only-area bg-white border border-slate-300 rounded-2xl overflow-hidden shadow-sm">
+        <iframe
+          src={`https://docs.google.com/document/d/${template.sourceDocId}/preview`}
+          title="Preview Dokumen Asli Berita Acara"
+          className="w-full h-[78vh] bg-white"
+        />
+      </div>
+    );
+  }
+
+  // Prioritas 3 (khusus upload .docx lokal tanpa Google Docs ID): ganti {{}} langsung di HTML asli
   if (template.rawHtml && template.rawHtml.trim()) {
     const cleanRawHtml = template.rawHtml.replace(
       /\{\{(?:(?!\}\})[\s\S])*?\}\}/g,
