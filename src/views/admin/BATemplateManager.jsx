@@ -184,7 +184,17 @@ export function BATemplateManager() {
     });
   };
 
-  const detected = useMemo(() => extractPlaceholders(draft.rawContent || ''), [draft.rawContent]);
+  const detected = useMemo(() => {
+    const rawList = extractPlaceholders(draft.rawContent || '');
+    const savedOrder = Array.isArray(draft.detectedTags) ? draft.detectedTags : [];
+    if (savedOrder.length === 0) return rawList;
+    const orderIdx = new Map(savedOrder.map((k, i) => [String(k).trim().toLowerCase(), i]));
+    return [...rawList].sort((a, b) => {
+      const ia = orderIdx.has(a.key.toLowerCase()) ? orderIdx.get(a.key.toLowerCase()) : 9999;
+      const ib = orderIdx.has(b.key.toLowerCase()) ? orderIdx.get(b.key.toLowerCase()) : 9999;
+      return ia - ib;
+    });
+  }, [draft.rawContent, draft.detectedTags]);
   const sig = draft.signatureConfig || DEFAULT_SIG;
 
   const getTagMapping = (tagObj) => {
@@ -446,6 +456,55 @@ export function BATemplateManager() {
         field: createEmptyBAField('paragraph', presetTagKey),
       });
     }
+  };
+
+  const moveUnifiedRow = (idx, dir) => {
+    const target = idx + dir;
+    if (target < 0 || target >= unifiedRows.length) return;
+    const reordered = [...unifiedRows];
+    [reordered[idx], reordered[target]] = [reordered[target], reordered[idx]];
+    const nextDetectedTags = reordered
+      .map((r) => r.tagKey)
+      .filter((k) => detected.some((d) => d.key.toLowerCase() === String(k).toLowerCase()));
+    const nextExtraFields = reordered
+      .filter((r) => r.field)
+      .map((r) => r.field);
+    setDraft((prev) => ({
+      ...prev,
+      detectedTags: nextDetectedTags,
+      extraFields: nextExtraFields,
+    }));
+  };
+
+  const openOrCreateFieldEditor = (row) => {
+    if (row.fieldIndex >= 0 && draft.extraFields?.[row.fieldIndex]) {
+      openFieldEditor(row.fieldIndex);
+      return;
+    }
+    const norm = String(row.tagKey || '').toLowerCase();
+    let defaultType = 'short_text';
+    let defaultInputFormat = 'PLAIN';
+    if (norm.includes('tanggal') && !norm.includes('hari')) {
+      defaultType = 'date';
+      defaultInputFormat = 'DATE';
+    } else if (norm.includes('waktu')) {
+      defaultType = 'short_text';
+      defaultInputFormat = 'TIME';
+    } else if (norm.includes('dokumentasi') || norm.includes('foto') || norm.includes('upload')) {
+      defaultType = 'file_upload';
+    } else if (norm.includes('catatan') || norm.includes('rekomendasi') || norm.includes('kendala')) {
+      defaultType = 'paragraph';
+    }
+    const created = {
+      ...createEmptyBAField(defaultType, row.tagKey),
+      label: keyToLabel(row.tagKey),
+      inputFormat: defaultInputFormat,
+    };
+    setFieldModal({
+      open: true,
+      idx: -1,
+      field: created,
+    });
   };
 
   const saveFieldModal = (e) => {
@@ -923,54 +982,56 @@ export function BATemplateManager() {
                           )}
                         </td>
                         <td className="px-3 py-2.5 align-top">
-                          {row.fieldIndex >= 0 ? (
-                            <div className="flex items-center justify-end gap-1 flex-nowrap">
+                          <div className="flex items-center justify-end gap-1 flex-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => moveUnifiedRow(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-35"
+                              title="Geser ke atas"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveUnifiedRow(idx, 1)}
+                              disabled={idx === unifiedRows.length - 1}
+                              className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-35"
+                              title="Geser ke bawah"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            {row.kind === 'manual' ? (
                               <button
                                 type="button"
-                                onClick={() => moveField(row.fieldIndex, -1)}
-                                className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
-                                title="Geser ke atas"
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveField(row.fieldIndex, 1)}
-                                className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
-                                title="Geser ke bawah"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => duplicateField(row.fieldIndex)}
-                                className="p-1.5 border border-slate-200 text-slate-600 bg-white rounded-lg hover:bg-brand-50 hover:text-brand-700"
-                                title="Duplikat Baris Form"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openFieldEditor(row.fieldIndex)}
+                                onClick={() => openOrCreateFieldEditor(row)}
                                 className="p-1.5 border border-brand-200 text-brand-700 bg-brand-50 rounded-lg hover:bg-brand-100"
-                                title="Edit Aturan"
+                                title="Edit Jenis & Aturan Input"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteField(row.fieldIndex)}
-                                className="p-1.5 border border-rose-200 text-rose-600 bg-rose-50 rounded-lg hover:bg-rose-100"
-                                title="Hapus"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 block text-right">
-                              Otomatis Sistem
-                            </span>
-                          )}
+                            ) : null}
+                            {row.fieldIndex >= 0 ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => duplicateField(row.fieldIndex)}
+                                  className="p-1.5 border border-slate-200 text-slate-600 bg-white rounded-lg hover:bg-brand-50 hover:text-brand-700"
+                                  title="Duplikat Baris Form"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteField(row.fieldIndex)}
+                                  className="p-1.5 border border-rose-200 text-rose-600 bg-rose-50 rounded-lg hover:bg-rose-100"
+                                  title="Hapus"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     );

@@ -282,7 +282,34 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     data.beritaAcara.length + 1
   );
 
-  const effectiveSignedIso = execDate ? `${execDate}T08:00:00+07:00` : nowWibIso();
+  const pickedDateField = orderedManualFields.find(
+    (f) => f.type === 'date' && manualValues[f.id]
+  );
+  const effectiveSignedIso = pickedDateField
+    ? `${manualValues[pickedDateField.id]}T08:00:00+07:00`
+    : execDate
+    ? `${execDate}T08:00:00+07:00`
+    : nowWibIso();
+
+  const handleManualValuesChange = (nextValues) => {
+    const dateField = orderedManualFields.find((f) => f.type === 'date');
+    if (dateField && nextValues[dateField.id] && nextValues[dateField.id] !== manualValues[dateField.id]) {
+      const parts = getInduksiScheduleParts(`${nextValues[dateField.id]}T08:00:00+07:00`);
+      const updated = { ...nextValues };
+      orderedManualFields.forEach((f) => {
+        if (f.id === dateField.id) return;
+        const tk = (f.tagKey || f.label || '').trim().toLowerCase();
+        if (tk === 'hari' || tk === 'hari pelaksanaan') updated[f.id] = parts.hari;
+        else if (tk === 'tanggal' || tk === 'tanggal pelaksanaan') updated[f.id] = parts.tanggal;
+        else if (tk === 'bulan' || tk === 'bulan pelaksanaan') updated[f.id] = parts.bulan;
+        else if (tk === 'tahun' || tk === 'tahun pelaksanaan') updated[f.id] = parts.tahun;
+        else if (tk === 'hari, tanggal' || tk === 'hari, tanggal pelaksanaan') updated[f.id] = parts.hariTanggal;
+      });
+      setManualValues(updated);
+      return;
+    }
+    setManualValues(nextValues);
+  };
 
   const liveMirrorBA = {
     docNumber: draftDocNumber,
@@ -590,7 +617,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                 fields={orderedManualFields}
                 values={manualValues}
                 files={manualFiles}
-                onChange={setManualValues}
+                onChange={handleManualValuesChange}
                 onFilesChange={setManualFiles}
               />
 

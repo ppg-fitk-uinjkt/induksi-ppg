@@ -283,12 +283,11 @@ export function getManualFormFields(template = {}) {
   const detectedFromRaw = template.rawContent
     ? extractPlaceholders(template.rawContent).map((t) => t.key)
     : [];
+  const savedOrder = Array.isArray(template.detectedTags) ? template.detectedTags : [];
   const orderedKeys =
-    detectedFromRaw.length > 0
-      ? detectedFromRaw
-      : Array.isArray(template.detectedTags)
-      ? template.detectedTags
-      : [];
+    savedOrder.length > 0
+      ? [...savedOrder, ...detectedFromRaw.filter((k) => !savedOrder.some((s) => s.toLowerCase() === k.toLowerCase()))]
+      : detectedFromRaw;
 
   const result = [];
   const seenTags = new Set();
