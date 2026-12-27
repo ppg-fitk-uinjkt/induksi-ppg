@@ -68,11 +68,11 @@ export function keyToLabel(key = '') {
 }
 
 /**
- * Menghasilkan komponen tanggal resmi dalam WIB berdasarkan tanggal Jadwal Pelaksanaan
- * yang diset Admin (BUKAN tanggal generate Berita Acara).
+ * Menghasilkan komponen tanggal resmi dalam WIB berdasarkan tanggal real-time
+ * saat Fasilitator/Ketua Kelas menerbitkan Berita Acara (karena induksi berjalan 2 hari).
  */
-export function getInduksiScheduleParts(startAt) {
-  const d = parseWibDate(startAt);
+export function getInduksiScheduleParts(dateInput) {
+  const d = parseWibDate(dateInput);
   if (!d) {
     return {
       hari: '-',

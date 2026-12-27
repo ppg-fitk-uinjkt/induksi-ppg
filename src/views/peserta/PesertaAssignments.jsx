@@ -9,6 +9,7 @@ import {
   Lock,
   FileText,
   BookOpen,
+  Play,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { STUDI_KASUS_PROMPTS } from '../../data/seedData.js';
@@ -18,7 +19,11 @@ import { Button } from '../../components/ui/Button.jsx';
 import { Modal } from '../../components/ui/Modal.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
-import { formatDateTimeID, getCountdownWib, parseWibDate } from '../../utils/geo.js';
+import { formatDateTimeID, getCountdownWib } from '../../utils/geo.js';
+
+function msToWibIso(ms) {
+  return `${new Date(ms + 7 * 3600000).toISOString().slice(0, 19)}+07:00`;
+}
 
 export function PesertaAssignments({ induksiId }) {
   const { data, currentUser, submitAssignment, pushToast } = useApp();
@@ -67,8 +72,8 @@ export function PesertaAssignments({ induksiId }) {
     return { schedule, paket };
   };
 
-  // Expand field bertipe 'studi_kasus' menjadi 4 kotak pemantik anti-Enter
-  const expandFields = (asg, skCtx) => {
+  // Expand field bertipe 'studi_kasus' menjadi 4 kotak pemantik anti-Enter (tanpa batas min/maks karakter)
+  const expandFields = (asg) => {
     const expanded = [];
     (asg?.fields || []).forEach((f) => {
       if (f.type === 'studi_kasus') {
@@ -79,7 +84,6 @@ export function PesertaAssignments({ induksiId }) {
             rows: 4,
             noEnter: true,
             required: true,
-            maxChars: skCtx?.paket?.maxChars || 1500,
           });
         });
       } else {
@@ -87,6 +91,40 @@ export function PesertaAssignments({ induksiId }) {
       }
     });
     return expanded;
+  };
+
+  const getSkStartedAt = (asgId) => {
+    if (!asgId || !currentUser?.id) return null;
+    try {
+      const raw = localStorage.getItem(`sk_started_at_${asgId}_${currentUser.id}`);
+      const num = raw ? Number(raw) : NaN;
+      return Number.isFinite(num) && num > 0 ? num : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleStartStudiKasus = (asgId) => {
+    if (!asgId || !currentUser?.id) return;
+    const nowMs = Date.now();
+    try {
+      localStorage.setItem(`sk_started_at_${asgId}_${currentUser.id}`, String(nowMs));
+    } catch {
+      // ignore storage error
+    }
+    setTick((t) => t + 1);
+  };
+
+  const getEffectiveDueForAssignment = (asg, skCtx) => {
+    if (!asg) return null;
+    const induksi = data.induksiList.find((i) => i.id === asg.induksiId);
+    if (!skCtx) return asg.dueAt;
+    const durationMin = skCtx.schedule?.durationMinutes ?? 30;
+    const startedAt = getSkStartedAt(asg.id);
+    if (startedAt) {
+      return msToWibIso(startedAt + durationMin * 60000);
+    }
+    return induksi?.endAt || asg.dueAt;
   };
 
   const openAssignment = (asg) => {
@@ -104,11 +142,10 @@ export function PesertaAssignments({ induksiId }) {
       )
     : null;
   const activeSkCtx = getStudiKasusContext(activeAsg);
-  const activeEffectiveDue = activeSkCtx?.schedule?.endAt || activeAsg?.dueAt;
-  const activeStartAt = activeSkCtx?.schedule?.startAt || null;
-  const activeNotStarted = Boolean(
-    activeStartAt && parseWibDate(activeStartAt) && parseWibDate(activeStartAt).getTime() > Date.now()
-  );
+  const activeSkDuration = activeSkCtx?.schedule?.durationMinutes ?? 30;
+  const activeSkStartedAt = activeSkCtx ? getSkStartedAt(activeAsg?.id) : null;
+  const activeNeedsStart = Boolean(activeSkCtx && !activeSkStartedAt);
+  const activeEffectiveDue = getEffectiveDueForAssignment(activeAsg, activeSkCtx);
   const activeCountdown = activeAsg ? getCountdownWib(activeEffectiveDue) : { expired: false };
   const activeIsClosed = Boolean(
     activeAsg && (activeAsg.status === 'closed' || activeCountdown.expired)
@@ -125,8 +162,8 @@ export function PesertaAssignments({ induksiId }) {
       activeSub.status !== 'revision'
   );
   const isReadOnlyModal =
-    activeIsClosed || activeIsGradedLocked || activeEditExhausted || activeNotStarted;
-  const activeExpandedFields = expandFields(activeAsg, activeSkCtx);
+    activeIsClosed || activeIsGradedLocked || activeEditExhausted;
+  const activeExpandedFields = expandFields(activeAsg);
 
   const handleSubmit = () => {
     if (!activeAsg || isReadOnlyModal) return;
@@ -185,7 +222,9 @@ export function PesertaAssignments({ induksiId }) {
             (s) => s.assignmentId === asg.id && s.participantId === currentUser?.id
           );
           const skCtx = getStudiKasusContext(asg);
-          const effectiveDue = skCtx?.schedule?.endAt || asg.dueAt;
+          const skDuration = skCtx?.schedule?.durationMinutes ?? 30;
+          const skStartedAt = skCtx ? getSkStartedAt(asg.id) : null;
+          const effectiveDue = getEffectiveDueForAssignment(asg, skCtx);
           const countdown = getCountdownWib(effectiveDue);
           const isClosed = asg.status === 'closed' || countdown.expired;
           const isGradedLocked = sub?.status === 'graded';
@@ -212,6 +251,10 @@ export function PesertaAssignments({ induksiId }) {
                     {isClosed ? (
                       <Badge tone="danger" icon={Lock}>
                         Ditutup Otomatis
+                      </Badge>
+                    ) : skCtx && !skStartedAt ? (
+                      <Badge tone="info" icon={Clock}>
+                        Durasi {skDuration} Menit
                       </Badge>
                     ) : (
                       <Badge tone="brand" icon={Clock}>
@@ -252,9 +295,13 @@ export function PesertaAssignments({ induksiId }) {
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-600 space-y-1">
                   <p>
-                    <span className="font-semibold text-slate-800">Tutup Otomatis:</span>{' '}
-                    {formatDateTimeID(effectiveDue)} •{' '}
-                    <span className="font-semibold text-slate-800">Batas Edit:</span>{' '}
+                    <span className="font-semibold text-slate-800">
+                      {skCtx && !skStartedAt ? 'Durasi Pengerjaan:' : 'Tutup Otomatis:'}
+                    </span>{' '}
+                    {skCtx && !skStartedAt
+                      ? `${skDuration} menit (berjalan saat klik Mulai)`
+                      : formatDateTimeID(effectiveDue)}{' '}
+                    • <span className="font-semibold text-slate-800">Batas Edit:</span>{' '}
                     {maxEdits < 0
                       ? 'Tanpa batas'
                       : sub?.submittedAt
@@ -287,7 +334,9 @@ export function PesertaAssignments({ induksiId }) {
                   {isClosed || isGradedLocked
                     ? 'Lihat Rangkuman Jawaban'
                     : !sub?.submittedAt
-                    ? 'Kerjakan Tugas'
+                    ? skCtx && !skStartedAt
+                      ? `Mulai Studi Kasus (${skDuration} Menit)`
+                      : 'Kerjakan Tugas'
                     : sub.status === 'revision'
                     ? 'Kirim Ulang Revisi'
                     : editExhausted
@@ -317,6 +366,15 @@ export function PesertaAssignments({ induksiId }) {
             <Button variant="secondary" onClick={() => setActiveAsg(null)}>
               Tutup Rangkuman
             </Button>
+          ) : activeNeedsStart ? (
+            <>
+              <Button variant="secondary" onClick={() => setActiveAsg(null)}>
+                Tutup
+              </Button>
+              <Button icon={Play} onClick={() => handleStartStudiKasus(activeAsg.id)}>
+                Mulai Mengerjakan ({activeSkDuration} Menit)
+              </Button>
+            </>
           ) : (
             <>
               <Button variant="secondary" onClick={() => setActiveAsg(null)}>
@@ -336,9 +394,7 @@ export function PesertaAssignments({ induksiId }) {
                 <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                 <div className="text-xs space-y-1">
                   <p className="font-extrabold text-sm">
-                    {activeNotStarted
-                      ? `Belum Dimulai (Mulai ${formatDateTimeID(activeStartAt)})`
-                      : activeIsGradedLocked
+                    {activeIsGradedLocked
                       ? 'Tugas Sudah Dinilai Fasilitator (Terkunci)'
                       : activeIsClosed
                       ? 'Waktu Habis — Form Ditutup Otomatis (WIB)'
@@ -390,6 +446,26 @@ export function PesertaAssignments({ induksiId }) {
                   ))}
                 </div>
               </div>
+            </div>
+          ) : activeNeedsStart ? (
+            <div className="p-6 rounded-2xl border border-brand-200 bg-brand-50/60 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-brand-600 text-white flex items-center justify-center mx-auto shadow-card">
+                <Clock className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Siap Memulai Studi Kasus?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                Waktu pengerjaan adalah <strong>{activeSkDuration} menit</strong>. Hitung mundur
+                akan langsung berjalan setelah Anda menekan tombol{' '}
+                <strong>Mulai Mengerjakan</strong> di bawah ini dan tidak dapat diulang.
+              </p>
+              {activeSkCtx?.paket ? (
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700">
+                  <BookOpen className="w-3.5 h-3.5 text-brand-600" />
+                  {activeSkCtx.paket.code} — {activeSkCtx.paket.title}
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="space-y-4">

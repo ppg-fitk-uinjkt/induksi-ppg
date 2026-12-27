@@ -6,6 +6,7 @@ import { nowWibIso, slugify } from '../utils/geo.js';
 
 const STORAGE_KEY = 'web_induksi_ppg_state_v4';
 const SESSION_KEY = 'web_induksi_ppg_session_v4';
+const BACKUP_KEY = 'web_induksi_last_backup_at_v4';
 
 const AppContext = createContext(null);
 
@@ -47,6 +48,13 @@ export function AppProvider({ children }) {
   const [currentUserId, setCurrentUserId] = useState(loadInitialUserId);
   const [inspectAdminId, setInspectAdminId] = useState(null);
   const [syncingDb, setSyncingDb] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState(() => {
+    try {
+      return localStorage.getItem(BACKUP_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
   const [toasts, setToasts] = useState([]);
 
   const pushToast = useCallback((message, type = 'success') => {
@@ -273,11 +281,96 @@ export function AppProvider({ children }) {
     pushToast('Anda telah keluar dari portal.', 'info');
   }, [pushToast]);
 
+  const exportBackupJson = useCallback(() => {
+    const exportedAt = nowWibIso();
+    const payload = {
+      app: 'Web Induksi PPG',
+      version: 1,
+      exportedAt,
+      data,
+    };
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const stamp = exportedAt.slice(0, 19).replace(/[:T]/g, '-');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Backup_Web_Induksi_${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    setLastBackupAt(exportedAt);
+    try {
+      localStorage.setItem(BACKUP_KEY, exportedAt);
+    } catch {
+      // ignore
+    }
+    pushToast('Backup data berhasil diunduh (.json). Menu Reset Data kini terbuka.', 'success');
+    return exportedAt;
+  }, [data, pushToast]);
+
+  const restoreBackupJson = useCallback(
+    (parsed) => {
+      const incoming = parsed?.data;
+      if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.users)) {
+        pushToast('Format file backup tidak valid atau rusak.', 'warning');
+        return false;
+      }
+      const restored = {
+        ...SEED_DATA,
+        ...incoming,
+        baTemplate: { ...SEED_DATA.baTemplate, ...(incoming.baTemplate || {}) },
+        baTemplatesByInduksi: { ...(incoming.baTemplatesByInduksi || {}) },
+        studiKasusBank: Array.isArray(incoming.studiKasusBank) ? incoming.studiKasusBank : [],
+        studiKasusSchedules: Array.isArray(incoming.studiKasusSchedules)
+          ? incoming.studiKasusSchedules
+          : [],
+        siteSettings: { ...SEED_DATA.siteSettings, ...(incoming.siteSettings || {}) },
+        ketuaKelasByInduksi: { ...(incoming.ketuaKelasByInduksi || {}) },
+        wosConfig: { ...SEED_DATA.wosConfig, ...(incoming.wosConfig || {}) },
+      };
+      // Pastikan akun admin yang sedang login tetap ada di daftar users
+      if (currentUser?.role === 'admin' && !restored.users.some((u) => u.id === currentUser.id)) {
+        restored.users = [currentUser, ...restored.users];
+      }
+      setData(restored);
+      pushToast('Data berhasil di-restore dari file backup!', 'success');
+      return true;
+    },
+    [currentUser, pushToast]
+  );
+
   const resetDemoData = useCallback(() => {
-    setData(SEED_DATA);
-    setCurrentUserId('adm-1');
-    pushToast('Semua data dikosongkan kembali (tersisa akun Admin saja).', 'info');
-  }, [pushToast]);
+    if (!lastBackupAt) {
+      pushToast('Reset ditolak: harap lakukan Backup Data terlebih dahulu sebelum Reset!', 'warning');
+      return false;
+    }
+    const adminKeep =
+      currentUser?.role === 'admin'
+        ? currentUser
+        : SEED_DATA.users.find((u) => u.role === 'admin');
+    const nextSeed = adminKeep
+      ? {
+          ...SEED_DATA,
+          users: SEED_DATA.users.some((u) => u.id === adminKeep.id)
+            ? SEED_DATA.users
+            : [adminKeep, ...SEED_DATA.users],
+        }
+      : SEED_DATA;
+
+    setData(nextSeed);
+    setCurrentUserId(adminKeep?.id || 'adm-1');
+    setLastBackupAt(null);
+    try {
+      localStorage.removeItem(BACKUP_KEY);
+    } catch {
+      // ignore
+    }
+    pushToast('Seluruh data berhasil di-reset ke kondisi awal (tersisa akun Admin).', 'info');
+    return true;
+  }, [lastBackupAt, currentUser, pushToast]);
 
   // --- ADMIN: USER / FACILITATOR MANAGEMENT ---
   const saveUserAccount = useCallback(
@@ -833,6 +926,7 @@ export function AppProvider({ children }) {
       const saved = {
         ...schedule,
         id: existing?.id || schedule.id || `sks-${Date.now()}`,
+        durationMinutes: Math.max(1, Number(schedule.durationMinutes) || 30),
         updatedAt: nowWibIso(),
       };
       setData((prev) => {
@@ -858,7 +952,8 @@ export function AppProvider({ children }) {
           facilitator_id: saved.facilitatorId,
           paket_id: saved.paketId,
           start_at: saved.startAt || '',
-          end_at: saved.endAt || '',
+          end_at: String(saved.durationMinutes),
+          duration_minutes: saved.durationMinutes,
           updated_at: saved.updatedAt,
         },
       });
@@ -1255,6 +1350,9 @@ export function AppProvider({ children }) {
     inspectUserAsAdmin,
     exitAdminInspect,
     logout,
+    lastBackupAt,
+    exportBackupJson,
+    restoreBackupJson,
     resetDemoData,
     saveUserAccount,
     toggleUserActive,

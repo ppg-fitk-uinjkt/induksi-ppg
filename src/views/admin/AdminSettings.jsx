@@ -11,19 +11,37 @@ import {
   UserCheck,
   Users,
   FileText,
+  Download,
+  DatabaseBackup,
+  AlertTriangle,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { THEME_PRESETS } from '../../utils/theme.js';
+import { formatWibDateTime } from '../../utils/geo.js';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
 
 const inputCls =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
 
 export function AdminSettings() {
-  const { data, updateSiteSettings, pushToast } = useApp();
+  const {
+    data,
+    updateSiteSettings,
+    lastBackupAt,
+    exportBackupJson,
+    restoreBackupJson,
+    resetDemoData,
+    pushToast,
+  } = useApp();
   const current = data.siteSettings || {};
+  const [restorePreview, setRestorePreview] = useState(null);
+  const [restoreFileName, setRestoreFileName] = useState('');
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
 
   const [appName, setAppName] = useState(current.appName || 'Web Induksi PPG');
   const [appSubtitle, setAppSubtitle] = useState(
@@ -86,6 +104,33 @@ export function AdminSettings() {
   const handleResetFavicon = () => {
     setFaviconUrl('');
     updateSiteSettings({ faviconUrl: '', faviconMode: 'link' }, 'Favicon dikembalikan ke default.');
+  };
+
+  const handleRestoreFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!parsed?.data || !Array.isArray(parsed.data.users)) {
+        pushToast('File tidak valid. Pastikan memilih file Backup_Web_Induksi_*.json.', 'warning');
+      } else {
+        setRestorePreview(parsed);
+        setRestoreFileName(file.name);
+      }
+    } catch {
+      pushToast('Gagal membaca file JSON backup.', 'warning');
+    }
+    e.target.value = '';
+  };
+
+  const handleConfirmReset = () => {
+    if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
+    const ok = resetDemoData();
+    if (ok) {
+      setResetModalOpen(false);
+      setResetConfirmText('');
+    }
   };
 
   return (
@@ -412,6 +457,205 @@ export function AdminSettings() {
           </div>
         </Card>
       </div>
+
+      {/* Backup, Restore & Reset Data */}
+      <Card className="space-y-5 border-slate-200">
+        <CardHeader
+          title="Backup, Restore & Reset Data Sistem"
+          subtitle="Amankan seluruh data portal ke file JSON sebelum melakukan perubahan besar atau reset."
+          icon={DatabaseBackup}
+          action={
+            lastBackupAt ? (
+              <Badge tone="brand">
+                Backup Terakhir: {formatWibDateTime(lastBackupAt)}
+              </Badge>
+            ) : (
+              <Badge tone="warning">Belum Ada Backup</Badge>
+            )
+          }
+        />
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Backup */}
+          <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-sm font-extrabold text-slate-900">1. Backup Data (.json)</p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Unduh salinan lengkap data Fasilitator, Peserta, Sesi Induksi, Plotting, Presensi,
+                Tugas, Nilai, dan Berita Acara.
+              </p>
+            </div>
+            <Button icon={Download} onClick={exportBackupJson} className="w-full">
+              Unduh Backup Sekarang
+            </Button>
+          </div>
+
+          {/* Restore */}
+          <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-sm font-extrabold text-slate-900">2. Restore Data (.json)</p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Pulihkan data portal dari file <code className="text-[11px]">Backup_Web_Induksi_*.json</code>{' '}
+                yang pernah Anda unduh sebelumnya.
+              </p>
+            </div>
+            <label className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border border-brand-200 bg-white text-brand-700 text-xs font-bold hover:bg-brand-50 cursor-pointer transition-colors w-full">
+              <UploadCloud className="w-4 h-4" />
+              Pilih File Backup (.json)
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleRestoreFileChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {/* Reset (Terkunci sebelum backup) */}
+          <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/40 flex flex-col justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-extrabold text-rose-900">3. Reset Data</p>
+                {!lastBackupAt ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">
+                    <Lock className="w-3 h-3" />
+                    Terkunci
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-xs text-rose-800/90 leading-relaxed">
+                Mengosongkan seluruh data transaksi &amp; akun (tersisa akun Admin).{' '}
+                <strong>Tidak dapat dilakukan sebelum Backup Data diunduh.</strong>
+              </p>
+            </div>
+            <Button
+              variant="danger"
+              icon={lastBackupAt ? RotateCcw : Lock}
+              disabled={!lastBackupAt}
+              onClick={() => {
+                setResetConfirmText('');
+                setResetModalOpen(true);
+              }}
+              className="w-full"
+            >
+              {lastBackupAt ? 'Reset Semua Data...' : 'Wajib Backup Dulu'}
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Modal Konfirmasi Restore */}
+      <Modal
+        open={Boolean(restorePreview)}
+        onClose={() => setRestorePreview(null)}
+        title={`Konfirmasi Restore Backup (${restoreFileName})`}
+        description="Data saat ini akan digantikan oleh isi file backup berikut."
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRestorePreview(null)}>
+              Batal
+            </Button>
+            <Button
+              icon={UploadCloud}
+              onClick={() => {
+                const ok = restoreBackupJson(restorePreview);
+                if (ok) setRestorePreview(null);
+              }}
+            >
+              Ya, Restore Data Ini
+            </Button>
+          </>
+        }
+      >
+        {restorePreview ? (
+          <div className="space-y-3 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Tanggal Backup</span>
+                <span className="font-bold text-slate-900">
+                  {restorePreview.exportedAt ? formatWibDateTime(restorePreview.exportedAt) : '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Total Akun (Admin/Fasilitator/Peserta)</span>
+                <span className="font-bold text-slate-900">
+                  {restorePreview.data?.users?.length || 0} akun
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Sesi Induksi</span>
+                <span className="font-bold text-slate-900">
+                  {restorePreview.data?.induksiList?.length || 0} sesi
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Penugasan &amp; Pengumpulan</span>
+                <span className="font-bold text-slate-900">
+                  {restorePreview.data?.assignments?.length || 0} tugas /{' '}
+                  {restorePreview.data?.submissions?.length || 0} submission
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Berita Acara Terbit</span>
+                <span className="font-bold text-slate-900">
+                  {restorePreview.data?.beritaAcara?.length || 0} dokumen
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Modal Konfirmasi Reset */}
+      <Modal
+        open={resetModalOpen}
+        onClose={() => setResetModalOpen(false)}
+        title="Konfirmasi Reset Data Portal"
+        description="Tindakan ini akan menghapus seluruh data di sesi lokal (tersisa akun Admin)."
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setResetModalOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              variant="danger"
+              icon={RotateCcw}
+              disabled={resetConfirmText.trim().toUpperCase() !== 'RESET'}
+              onClick={handleConfirmReset}
+            >
+              Reset Data Permanen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Pastikan file backup sudah tersimpan aman di perangkat Anda.</p>
+              <p className="mt-0.5 text-rose-800">
+                Backup terakhir tercatat pada:{' '}
+                <strong>{lastBackupAt ? formatWibDateTime(lastBackupAt) : '-'}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700">
+              Ketik <span className="font-mono text-rose-600">RESET</span> untuk melanjutkan:
+            </label>
+            <input
+              type="text"
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              placeholder="Ketik RESET"
+              className={inputCls}
+            />
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

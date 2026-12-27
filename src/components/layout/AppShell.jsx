@@ -4,7 +4,6 @@ import {
   Menu,
   X,
   LogOut,
-  RotateCcw,
   ShieldCheck,
   GraduationCap,
   Users,
@@ -39,7 +38,6 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
     switchDemoUser,
     exitAdminInspect,
     logout,
-    resetDemoData,
   } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -196,14 +194,6 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
       <div className="p-3 border-t border-slate-100 space-y-1.5">
         <button
           type="button"
-          onClick={resetDemoData}
-          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
-        >
-          <RotateCcw className="w-4 h-4 text-slate-400" />
-          Reset Data (Admin Only)
-        </button>
-        <button
-          type="button"
           onClick={logout}
           className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50"
         >
@@ -343,14 +333,6 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
 
         {/* Bottom Actions */}
         <div className="pt-3 border-t border-slate-100 space-y-1">
-          <button
-            type="button"
-            onClick={resetDemoData}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-          >
-            <RotateCcw className="w-4 h-4 text-slate-400 shrink-0" />
-            <span className="truncate">Reset Data</span>
-          </button>
           <button
             type="button"
             onClick={logout}

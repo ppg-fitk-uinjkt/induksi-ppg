@@ -26,8 +26,6 @@ const emptyPaket = {
   title: '',
   category: 'LKPD',
   caseText: '',
-  minChars: 150,
-  maxChars: 1500,
 };
 
 export function StudiKasusBankManager() {
@@ -57,20 +55,17 @@ export function StudiKasusBankManager() {
     if (!form.title.trim() || !form.caseText.trim()) return;
     saveStudiKasusPaket({
       ...form,
-      minChars: Number(form.minChars) || 100,
-      maxChars: Number(form.maxChars) || 1500,
     });
     setModalOpen(false);
   };
 
-  const buildPreviewFields = (paket) =>
+  const buildPreviewFields = () =>
     STUDI_KASUS_PROMPTS.map((p) => ({
       ...p,
       type: 'paragraph',
       rows: 4,
       noEnter: true,
       required: true,
-      maxChars: paket?.maxChars || 1500,
     }));
 
   return (
@@ -158,9 +153,6 @@ export function StudiKasusBankManager() {
                     </span>
                     <Badge tone="brand">{paket.category}</Badge>
                   </div>
-                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                    {paket.minChars}–{paket.maxChars} karakter
-                  </span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{paket.title}</h3>
                 <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
@@ -268,27 +260,6 @@ export function StudiKasusBankManager() {
               placeholder="Tuliskan konteks permasalahan di kelas yang harus dianalisis peserta..."
               className={inputCls}
             />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-600">Min. Karakter / Kotak</label>
-              <input
-                type="number"
-                value={form.minChars}
-                onChange={(e) => setForm({ ...form, minChars: e.target.value })}
-                className={`${inputCls} tabular-nums`}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-600">Maks. Karakter / Kotak</label>
-              <input
-                type="number"
-                value={form.maxChars}
-                onChange={(e) => setForm({ ...form, maxChars: e.target.value })}
-                className={`${inputCls} tabular-nums`}
-              />
-            </div>
           </div>
         </form>
       </Modal>

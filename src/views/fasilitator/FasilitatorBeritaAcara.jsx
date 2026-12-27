@@ -13,7 +13,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
-import { formatDateID, formatDateTimeID } from '../../utils/geo.js';
+import { formatDateID, formatDateTimeID, nowWibIso } from '../../utils/geo.js';
 import {
   formatNomorSurat,
   getEffectiveBAConfig,
@@ -254,7 +254,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const liveMirrorBA = {
     docNumber: draftDocNumber,
     reporterRole: currentSnapshot.reporterRole,
-    signedAt: new Date().toISOString(),
+    signedAt: nowWibIso(),
     autoSnapshot: currentSnapshot,
     manualValues,
     facilitatorSignature: signatureData,
@@ -280,7 +280,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   };
 
   const handlePublish = () => {
-    const sched = getInduksiScheduleParts(currentSnapshot.startAt);
+    const submitTimeIso = nowWibIso();
+    const sched = getInduksiScheduleParts(submitTimeIso);
     const nipField = (effectiveTemplate.extraFields || []).find(
       (f) => f.tagKey?.toLowerCase() === 'nip fasilitator'
     );

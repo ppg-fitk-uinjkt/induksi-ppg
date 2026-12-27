@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Timer, BookOpen, Save, Clock, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
-import { nowWibIso, formatDateTimeID } from '../../utils/geo.js';
+import { formatDateTimeID } from '../../utils/geo.js';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
@@ -31,37 +31,22 @@ export function FasilitatorStudiKasusSetup() {
     [data.studiKasusSchedules, effectiveInduksiId, currentUser]
   );
 
-  const defaultStart = nowWibIso().slice(0, 16);
   const [paketId, setPaketId] = useState(existingSchedule?.paketId || bank[0]?.id || '');
-  const [startAt, setStartAt] = useState(existingSchedule?.startAt || defaultStart);
-  const [endAt, setEndAt] = useState(existingSchedule?.endAt || defaultStart);
+  const [durationMinutes, setDurationMinutes] = useState(
+    existingSchedule?.durationMinutes ?? 30
+  );
 
   useEffect(() => {
     if (existingSchedule) {
       setPaketId(existingSchedule.paketId);
-      setStartAt(existingSchedule.startAt);
-      setEndAt(existingSchedule.endAt);
+      setDurationMinutes(existingSchedule.durationMinutes ?? 30);
     } else {
       setPaketId(bank[0]?.id || '');
+      setDurationMinutes(30);
     }
   }, [existingSchedule, bank]);
 
-  const applyDurationMinutes = (mins) => {
-    const base = startAt ? new Date(`${startAt}:00+07:00`) : new Date();
-    const target = new Date(base.getTime() + mins * 60000);
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).formatToParts(target);
-    const get = (t) => parts.find((p) => p.type === t)?.value || '00';
-    const h = get('hour') === '24' ? '00' : get('hour');
-    setEndAt(`${get('year')}-${get('month')}-${get('day')}T${h}:${get('minute')}`);
-  };
+  const selectedInduksi = activeSessions.find((i) => i.id === effectiveInduksiId);
 
   const plottedCount = useMemo(
     () =>
@@ -80,8 +65,7 @@ export function FasilitatorStudiKasusSetup() {
       induksiId: effectiveInduksiId,
       facilitatorId: currentUser?.id,
       paketId,
-      startAt,
-      endAt,
+      durationMinutes: Math.max(1, Number(durationMinutes) || 30),
     });
   };
 
@@ -93,7 +77,7 @@ export function FasilitatorStudiKasusSetup() {
             Atur Paket &amp; Timer Studi Kasus
           </h2>
           <p className="text-sm text-slate-500">
-            Pilih paket soal Studi Kasus dari Bank Soal Admin dan tentukan durasi awal–akhir (WIB) untuk peserta bimbingan Anda.
+            Pilih paket soal Studi Kasus dari Bank Soal Admin dan atur durasi pengerjaan (berjalan saat peserta klik Mulai). Waktu kegiatan mengikuti sesi Induksi.
           </p>
         </div>
         <select
@@ -145,48 +129,53 @@ export function FasilitatorStudiKasusSetup() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-600 uppercase">
-                    Durasi Awal / Mulai (WIB)
-                  </label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-600 uppercase">
+                  Durasi Pengerjaan (Menit)
+                </label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                   <input
-                    type="datetime-local"
+                    type="number"
+                    min={1}
+                    max={480}
                     required
-                    value={startAt}
-                    onChange={(e) => setStartAt(e.target.value)}
-                    className={inputCls}
+                    value={durationMinutes}
+                    onChange={(e) => setDurationMinutes(e.target.value)}
+                    className={`${inputCls} sm:max-w-[160px] tabular-nums font-bold`}
                   />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-500 flex items-center gap-1 mr-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      Preset:
+                    </span>
+                    {[15, 30, 45, 60, 90].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setDurationMinutes(m)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                          Number(durationMinutes) === m
+                            ? 'bg-brand-600 text-white'
+                            : 'bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-700'
+                        }`}
+                      >
+                        {m} Menit
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-600 uppercase">
-                    Durasi Akhir / Selesai (WIB)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={endAt}
-                    onChange={(e) => setEndAt(e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  Durasi Cepat:
-                </span>
-                {[30, 60, 90, 120].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => applyDurationMinutes(m)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-xs font-bold text-slate-700"
-                  >
-                    +{m} Menit
-                  </button>
-                ))}
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Timer akan mulai menghitung mundur saat peserta menekan tombol{' '}
+                  <strong>Mulai Mengerjakan</strong>. Jadwal kegiatan mengikuti sesi Induksi:{' '}
+                  <strong className="text-slate-700">
+                    {selectedInduksi
+                      ? `${formatDateTimeID(selectedInduksi.startAt)} s/d ${formatDateTimeID(
+                          selectedInduksi.endAt
+                        )}`
+                      : '-'}
+                  </strong>
+                  .
+                </p>
               </div>
 
               <div className="pt-2 flex justify-end">
@@ -219,11 +208,10 @@ export function FasilitatorStudiKasusSetup() {
                   <div className="p-3 rounded-xl bg-brand-50/70 border border-brand-200 text-xs text-brand-900 space-y-0.5">
                     <p className="font-bold flex items-center gap-1.5">
                       <Timer className="w-3.5 h-3.5" />
-                      Timer Aktif Saat Ini:
+                      Durasi Aktif Saat Ini:
                     </p>
-                    <p className="tabular-nums">
-                      {formatDateTimeID(existingSchedule.startAt)} s/d{' '}
-                      {formatDateTimeID(existingSchedule.endAt)}
+                    <p className="tabular-nums font-semibold">
+                      {existingSchedule.durationMinutes ?? 30} Menit (dimulai saat peserta klik Mulai)
                     </p>
                   </div>
                 ) : null}

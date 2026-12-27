@@ -16,7 +16,7 @@ export function BeritaAcaraDocument({
   if (!template || !beritaAcara) return null;
   const snap = beritaAcara.autoSnapshot || {};
   const manual = beritaAcara.manualValues || {};
-  const sched = getInduksiScheduleParts(snap.startAt);
+  const sched = getInduksiScheduleParts(beritaAcara.signedAt || snap.startAt);
 
   // Cari nilai manual berdasarkan tagKey atau fallback id
   const findManualByTag = (tagKey, fallbackId) => {
