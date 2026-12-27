@@ -356,7 +356,7 @@ function linkifyUrlsInSection_(sec) {
   }
 }
 
-function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt, centerCols) {
+function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt, centerCols, fontSizePt) {
   const found = body.findText(tagRegexStr);
   if (!found) return false;
   const el = found.getElement();
@@ -388,7 +388,7 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt
         cell.setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
         if (isHdr) cell.setBackgroundColor('#f1f5f9');
         const txt = cell.editAsText();
-        txt.setFontSize(8.5);
+        txt.setFontSize(fontSizePt || 8.5);
         if (isHdr) txt.setBold(true);
         const childP = cell.getChild(0);
         if (childP && childP.getType() === DocumentApp.ElementType.PARAGRAPH) {
@@ -605,8 +605,9 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
         '\\{\\{\\s*Data Presensi\\s*\\}\\}',
         ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Keterangan'],
         pRows,
-        [24, 96, 76, 178, 76],
-        [0]
+        [22, 86, 66, 196, 80],
+        [0],
+        8.5
       );
     } catch (e) {}
   }
@@ -626,9 +627,9 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
         ];
       });
       const headers = ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Bidang Studi', 'Status', 'Nilai Akhir'];
-      const taskWidths = [22, 82, 66, 118, 72, 54, 44];
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6]);
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6]);
+      const taskWidths = [20, 72, 56, 116, 74, 86, 42];
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
     } catch (e) {}
   }
 
