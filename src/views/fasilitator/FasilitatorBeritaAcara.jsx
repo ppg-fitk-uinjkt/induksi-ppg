@@ -30,7 +30,7 @@ import { BeritaAcaraDocument } from '../../components/ui/BeritaAcaraDocument.jsx
 import { SignaturePad } from '../../components/ui/SignaturePad.jsx';
 
 export function FasilitatorBeritaAcara({ induksiId }) {
-  const { data, currentUser, generateBeritaAcara } = useApp();
+  const { data, currentUser, generateBeritaAcara, pushToast } = useApp();
   const isKetuaMode = currentUser?.role === 'peserta';
 
   const availableSessions = useMemo(() => {
@@ -97,16 +97,21 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       });
       if (res?.ok && res?.data?.preview_url) {
         setPdfPreviewUrl(res.data.preview_url);
+      } else if (res && !res.ok) {
+        pushToast(res.message || 'Gagal menyusun Preview PDF Asli dari Google Docs.', 'warning');
       }
-    } catch {
-      // fallback ke preview dokumen di layar
+    } catch (err) {
+      pushToast(`Gagal menyusun Preview PDF Asli: ${err?.message || 'Cek koneksi GAS'}`, 'warning');
     } finally {
       setPdfGenerating(false);
     }
   };
 
   useEffect(() => {
-    if (baStep === 4 && effectiveTemplate?.sourceDocId && getGasUrl() && !pdfPreviewUrl) {
+    if (baStep !== 4 && pdfPreviewUrl) {
+      setPdfPreviewUrl('');
+    }
+    if (baStep === 4 && effectiveTemplate?.sourceDocId && getGasUrl()) {
       handleGeneratePdfPreview();
     }
   }, [baStep]);

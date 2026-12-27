@@ -311,69 +311,62 @@ export function BeritaAcaraDocument({
     </div>
   );
 
-  // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs), render sesuai ukuran kertas A4 & layout aslinya!
+  // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs),
+  // HANYA mengganti placeholder {{}} di dalam HTML aslinya tanpa mengubah format/struktur template!
   if (template.rawHtml && template.rawHtml.trim()) {
     const cleanRawHtml = template.rawHtml.replace(
       /\{\{(?:(?!\}\})[\s\S])*?\}\}/g,
       (m) => m.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ')
     );
-    const segments = cleanRawHtml.split(
-      /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code|TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\})/gi
-    );
     const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(cleanRawHtml);
     const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(cleanRawHtml);
 
+    const escapeCell = (s) =>
+      String(s ?? '-')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const presensiRowsHtml = (snap.pesertaRows || []).length
+      ? (snap.pesertaRows || [])
+          .map(
+            (row, idx) =>
+              `<tr><td style="border:1px solid #334155;padding:4px 6px;text-align:center;">${idx + 1}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.accountNo)}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.nim || row.accountNo)}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.fullName)}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.status)}</td></tr>`
+          )
+          .join('')
+      : `<tr><td colspan="5" style="border:1px solid #334155;padding:6px;text-align:center;color:#64748b;">Belum ada peserta diplotting pada sesi ini.</td></tr>`;
+
+    const presensiTableHtml = `<table style="width:100%;border-collapse:collapse;font-size:10pt;margin:8px 0;"><thead><tr style="background:#f1f5f9;"><th style="border:1px solid #334155;padding:5px 6px;text-align:center;width:36px;">No</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Nomor Akun</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">NIM</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Nama Lengkap</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Keterangan</th></tr></thead><tbody>${presensiRowsHtml}</tbody></table>`;
+
+    const taskRowsHtml = taskRows.length
+      ? taskRows
+          .map(
+            (row, idx) =>
+              `<tr><td style="border:1px solid #334155;padding:4px 6px;text-align:center;">${idx + 1}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.accountNo)}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.nim || row.accountNo)}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.fullName)}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.bidangStudi || '-')}</td><td style="border:1px solid #334155;padding:4px 6px;">${escapeCell(row.statusLabel)}</td><td style="border:1px solid #334155;padding:4px 6px;text-align:center;font-weight:bold;">${row.finalScore !== null && row.finalScore !== undefined ? row.finalScore : '-'}</td></tr>`
+          )
+          .join('')
+      : `<tr><td colspan="7" style="border:1px solid #334155;padding:6px;text-align:center;color:#64748b;">Belum ada data pengumpulan tugas.</td></tr>`;
+
+    const taskTableHtml = `<table style="width:100%;border-collapse:collapse;font-size:10pt;margin:8px 0;"><thead><tr style="background:#f1f5f9;"><th style="border:1px solid #334155;padding:5px 6px;text-align:center;width:36px;">No</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Nomor Akun</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">NIM</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Nama Lengkap</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Bidang Studi</th><th style="border:1px solid #334155;padding:5px 6px;text-align:left;">Status</th><th style="border:1px solid #334155;padding:5px 6px;text-align:center;">Nilai Akhir</th></tr></thead><tbody>${taskRowsHtml}</tbody></table>`;
+
+    const ttdHtml = sigImg
+      ? `<img src="${sigImg}" alt="Tanda Tangan Dosen" style="display:inline-block;width:${sigCfg.widthPx}px;height:${sigCfg.heightPx}px;object-fit:contain;opacity:${(sigCfg.opacity ?? 92) / 100};mix-blend-mode:multiply;" />`
+      : `<span style="display:inline-flex;align-items:center;justify-content:center;width:${sigCfg.widthPx}px;height:${Math.min(sigCfg.heightPx, 72)}px;border:1px dashed #cbd5e1;color:#94a3b8;font-size:10px;">TTD Dosen</span>`;
+
+    const qrImgUrl = `https://quickchart.io/qr?size=96&text=${encodeURIComponent(qrTargetUrl)}`;
+    const qrHtml = `<img src="${qrImgUrl}" alt="QR Keabsahan" style="display:inline-block;width:88px;height:88px;" />`;
+
+    let finalHtml = cleanRawHtml
+      .replace(/\{\{\s*Data Presensi\s*\}\}/gi, presensiTableHtml)
+      .replace(/\{\{\s*(?:Data Tugas|Rekapitulasi Nilai)\s*\}\}/gi, taskTableHtml)
+      .replace(/\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/gi, ttdHtml)
+      .replace(/\{\{\s*QR Code\s*\}\}/gi, qrHtml);
+
+    finalHtml = renderTemplateString(finalHtml, fullValueMap);
+
     return (
       <ScaledA4Sheet>
-        {segments.map((seg, i) => {
-          const lower = seg.trim().toLowerCase();
-          if (/^\{\{\s*data presensi\s*\}\}$/.test(lower)) {
-            return <React.Fragment key={i}>{renderPresensiTable()}</React.Fragment>;
-          }
-          if (/^\{\{\s*data tugas\s*\}\}$/.test(lower)) {
-            return <React.Fragment key={i}>{renderTaskTable()}</React.Fragment>;
-          }
-          if (/^\{\{\s*rekapitulasi nilai\s*\}\}$/.test(lower)) {
-            return <React.Fragment key={i}>{renderTaskTable()}</React.Fragment>;
-          }
-          if (/^\{\{\s*qr code\s*\}\}$/.test(lower)) {
-            return <React.Fragment key={i}>{renderQrBlock()}</React.Fragment>;
-          }
-          if (/^\{\{\s*(?:ttd|tanda tangan|ttd dosen|ttd fasilitator)\s*\}\}$/.test(lower)) {
-            return (
-              <div key={i} className="inline-flex items-center justify-center my-1">
-                {sigImg ? (
-                  <img
-                    src={sigImg}
-                    alt="Tanda Tangan Dosen"
-                    className="object-contain mix-blend-multiply"
-                    style={{
-                      width: `${sigCfg.widthPx}px`,
-                      height: `${sigCfg.heightPx}px`,
-                      opacity: (sigCfg.opacity ?? 92) / 100,
-                    }}
-                  />
-                ) : (
-                  <div
-                    className="flex items-center justify-center border border-dashed border-slate-300 rounded-lg text-[10px] font-mono text-slate-400"
-                    style={{ width: `${sigCfg.widthPx}px`, height: `${Math.min(sigCfg.heightPx, 80)}px` }}
-                  >
-                    TTD Dosen
-                  </div>
-                )}
-              </div>
-            );
-          }
-          const renderedHtml = renderTemplateString(seg, fullValueMap);
-          if (!renderedHtml.trim()) return null;
-          return (
-            <div
-              key={i}
-              dangerouslySetInnerHTML={{ __html: renderedHtml }}
-            />
-          );
-        })}
-
+        <div dangerouslySetInnerHTML={{ __html: finalHtml }} />
         {(!hasQrInTemplate || !hasTtdInTemplate) && (
           <div className="pt-4 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
             {!hasQrInTemplate ? renderQrBlock() : <div />}
