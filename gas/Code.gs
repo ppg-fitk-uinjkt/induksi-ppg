@@ -849,15 +849,23 @@ function upsertBatchRows_(sheetName, keyCol, records) {
   for (let r = 0; r < list.length; r++) {
     const rec = list[r] || {};
     const kVal = String(rec[keyCol] || '').trim();
-    const rowValues = headers.map(function (h) {
-      const v = rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
-      return TEXT_NUMBER_COLS_[h] && v !== '' ? String(v) : v;
-    });
 
     if (kVal && rowIndexByKey[kVal] !== undefined) {
-      existingData[rowIndexByKey[kVal]] = rowValues;
+      const existingRow = existingData[rowIndexByKey[kVal]];
+      const mergedRow = headers.map(function (h, cIdx) {
+        if (!Object.prototype.hasOwnProperty.call(rec, h)) {
+          return existingRow[cIdx];
+        }
+        const v = rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+        return TEXT_NUMBER_COLS_[h] && v !== '' ? String(v) : v;
+      });
+      existingData[rowIndexByKey[kVal]] = mergedRow;
       updated++;
     } else {
+      const rowValues = headers.map(function (h) {
+        const v = rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+        return TEXT_NUMBER_COLS_[h] && v !== '' ? String(v) : v;
+      });
       toAppend.push(rowValues);
     }
   }
@@ -1374,11 +1382,17 @@ function sendBaEmailNotification_(payload) {
       pdfUrl = pdfFileId ? ('https://drive.google.com/uc?export=download&id=' + pdfFileId) : (gen.pdf_url || pdfUrl);
       pdfBlob = DriveApp.getFileById(gen.pdf_file_id).getBlob();
       if (payload.ba_id && pdfFileId) {
-        upsertSheetRow_('BeritaAcara', 'id', {
-          id: payload.ba_id,
-          drive_file_id: pdfFileId,
-          drive_url: pdfUrl,
+        const existingBas = readSheetObjects_('BeritaAcara');
+        const hasBaRow = existingBas.some(function (b) {
+          return String(b.id || '') === String(payload.ba_id);
         });
+        if (hasBaRow) {
+          upsertSheetRow_('BeritaAcara', 'id', {
+            id: payload.ba_id,
+            drive_file_id: pdfFileId,
+            drive_url: pdfUrl,
+          });
+        }
       }
     } else {
       const pdfHtml =

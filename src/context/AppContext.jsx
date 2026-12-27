@@ -1664,6 +1664,17 @@ export function AppProvider({ children }) {
         };
       });
 
+      let snapStr = JSON.stringify(saved.autoSnapshot || {});
+      if (snapStr.length > 45000) {
+        const compactSnap = {
+          ...(saved.autoSnapshot || {}),
+          pesertaRows: [],
+          taskRows: [],
+          rekapRows: [],
+        };
+        snapStr = JSON.stringify(compactSnap);
+      }
+
       pushToGas('entity.upsert', {
         sheet: 'BeritaAcara',
         keyCol: 'id',
@@ -1673,7 +1684,7 @@ export function AppProvider({ children }) {
           induksi_id: saved.induksiId,
           facilitator_id: saved.facilitatorId || '',
           doc_number: saved.docNumber || '',
-          autofill_snapshot_json: JSON.stringify(saved.autoSnapshot || {}),
+          autofill_snapshot_json: snapStr,
           manual_fields_json: JSON.stringify(saved.manualFields || {}),
           status: saved.status || 'published',
           drive_file_id: saved.driveFileId || '',

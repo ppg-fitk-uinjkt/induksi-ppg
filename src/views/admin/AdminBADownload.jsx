@@ -139,7 +139,7 @@ export function AdminBADownload() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari nomor surat, fasilitator, kelas..."
+              placeholder="Cari nomor surat, dosen, kelas..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full h-10 pl-9 pr-3 text-xs rounded-xl border border-slate-200 bg-white"
@@ -151,7 +151,7 @@ export function AdminBADownload() {
             onChange={(e) => setFilterFasilitator(e.target.value)}
             className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
           >
-            <option value="all">Semua Fasilitator</option>
+            <option value="all">Semua Dosen</option>
             {facilitators.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.fullName}
@@ -177,7 +177,7 @@ export function AdminBADownload() {
           <EmptyState
             icon={FileText}
             title="Belum ada Berita Acara tersedia"
-            description="Berita Acara yang sudah diterbitkan oleh Fasilitator / Ketua Kelas akan muncul di sini untuk diunduh dalam format PDF."
+            description="Berita Acara yang sudah diterbitkan oleh Dosen / Ketua Kelas akan muncul di sini untuk diunduh dalam format PDF."
           />
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
@@ -194,7 +194,7 @@ export function AdminBADownload() {
                     </button>
                   </th>
                   <th className="px-4 py-3 text-left">Nomor &amp; Sesi</th>
-                  <th className="px-4 py-3 text-left">Fasilitator</th>
+                  <th className="px-4 py-3 text-left">Dosen</th>
                   <th className="px-4 py-3 text-left">Bidang Studi</th>
                   <th className="px-4 py-3 text-left">Tanggal Terbit (WIB)</th>
                   <th className="px-4 py-3 text-right">Unduh Satuan</th>
@@ -203,6 +203,12 @@ export function AdminBADownload() {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {filtered.map((ba) => {
                   const checked = selectedIds.includes(ba.id);
+                  const induksiObj = data.induksiList.find((i) => i.id === ba.induksiId);
+                  const fasObj = facilitators.find((f) => f.id === ba.facilitatorId);
+                  const displayDocNum = ba.docNumber || `BA (${ba.id?.slice(-6) || '-'})`;
+                  const displayIndCode = ba.autoSnapshot?.induksiCode || induksiObj?.code || '-';
+                  const displayDosen = ba.autoSnapshot?.facilitatorName || fasObj?.fullName || '-';
+                  const displayBidang = ba.autoSnapshot?.bidangStudi || '-';
                   return (
                     <tr key={ba.id} className={checked ? 'bg-brand-50/40' : 'hover:bg-slate-50/70'}>
                       <td className="px-4 py-3">
@@ -216,17 +222,17 @@ export function AdminBADownload() {
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-bold text-slate-900 tabular-nums text-xs">
-                          {ba.docNumber}
+                          {displayDocNum}
                         </p>
                         <Badge tone="brand" className="mt-1">
-                          {ba.autoSnapshot?.induksiCode}
+                          {displayIndCode}
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold text-slate-800">
-                        {ba.autoSnapshot?.facilitatorName || '-'}
+                        {displayDosen}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600">
-                        {ba.autoSnapshot?.bidangStudi || '-'}
+                        {displayBidang}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-500 tabular-nums">
                         {formatDateTimeID(ba.signedAt)}
