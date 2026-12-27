@@ -39,7 +39,7 @@ export function AdminDashboard({ onNavigate }) {
     },
     {
       id: 'facilitators',
-      title: 'Akun Fasilitator',
+      title: 'Akun Dosen',
       desc: `${fasilitatorList.length} akun`,
       done: fasilitatorList.length > 0,
       icon: UserCheck,
@@ -220,10 +220,10 @@ export function AdminDashboard({ onNavigate }) {
                       <div className="space-y-2 px-0.5">
                         <div className="flex items-center justify-between gap-2">
                           <Badge
-                            tone={sesi.attendanceMode === 'gps' ? 'brand' : 'info'}
-                            icon={sesi.attendanceMode === 'gps' ? MapPin : UserCheck}
+                            tone="info"
+                            icon={UserCheck}
                           >
-                            {sesi.attendanceMode === 'gps' ? 'GPS' : 'Fasilitator'}
+                            Oleh Dosen
                           </Badge>
                           <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                             {plottedCount} Plot
@@ -330,7 +330,7 @@ export function AdminDashboard({ onNavigate }) {
           />
           <RingStatCard
             valueLabel={`${fasilitatorList.length}`}
-            title="Akun Fasilitator"
+            title="Akun Dosen"
             percent={Math.min(fasilitatorList.length * 25, 100)}
             delay={0.1}
           />

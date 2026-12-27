@@ -192,14 +192,14 @@ export function PlottingManager() {
         </div>
       </div>
 
-      {/* Ringkasan per Fasilitator */}
+      {/* Ringkasan per Dosen */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {fasilitatorList.map((fas) => {
           const assignedCount = sessionPlots.filter((p) => p.facilitatorId === fas.id).length;
           return (
             <Card key={fas.id} className="flex items-center justify-between gap-4" padding="p-4">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-sky-700 uppercase">Fasilitator</p>
+                <p className="text-xs font-semibold text-sky-700 uppercase">Dosen</p>
                 <p className="text-sm font-bold text-slate-900 truncate mt-0.5">{fas.fullName}</p>
                 <p className="text-xs text-slate-500 truncate">{fas.accountNo}</p>
               </div>
@@ -213,7 +213,7 @@ export function PlottingManager() {
       <Card className="space-y-4">
         <CardHeader
           title={`Daftar Plotting — ${currentInduksi?.code || ''}`}
-          description="Centang peserta untuk memplotting atau memindahkan ke fasilitator tujuan."
+          description="Centang peserta untuk memplotting atau memindahkan ke Dosen tujuan."
         />
 
         <div className="flex flex-col lg:flex-row gap-3 lg:items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
@@ -221,7 +221,7 @@ export function PlottingManager() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari nama, nomor akun, atau prodi..."
+              placeholder="Cari nama, nomor akun, atau bidang studi..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full h-10 pl-9 pr-3 text-sm rounded-xl border border-slate-200 bg-white"
@@ -257,8 +257,8 @@ export function PlottingManager() {
                 <th className="px-4 py-3 text-left w-12">Pilih</th>
                 <th className="px-4 py-3 text-left">Nomor Akun</th>
                 <th className="px-4 py-3 text-left">Nama Peserta</th>
-                <th className="px-4 py-3 text-left">Program Studi</th>
-                <th className="px-4 py-3 text-left">Fasilitator Pendamping</th>
+                <th className="px-4 py-3 text-left">Bidang Studi</th>
+                <th className="px-4 py-3 text-left">Dosen Pendamping</th>
                 <th className="px-4 py-3 text-left">Peran Kelas (BA)</th>
                 <th className="px-4 py-3 text-left">Folder Drive</th>
                 <th className="px-4 py-3 text-right">Aksi</th>
@@ -365,7 +365,7 @@ export function PlottingManager() {
             open={importPreview.length > 0}
             onClose={() => setImportPreview([])}
             title={`Validasi Import Plotting (${importFileName})`}
-            description={`Validasi otomatis terhadap Trigger Induksi, Kode Fasilitator, dan Nomor Akun Peserta.`}
+            description={`Validasi otomatis terhadap Trigger Induksi, Kode Dosen, dan Nomor Akun Peserta.`}
             size="2xl"
             footer={
               <>

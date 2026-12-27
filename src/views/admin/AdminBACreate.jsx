@@ -4,16 +4,25 @@ import {
   Eye,
   Printer,
   ArrowLeft,
+  UploadCloud,
+  Link2,
+  Sparkles,
+  ScanText,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { nowWibIso } from '../../utils/geo.js';
 import {
+  extractDocxContent,
+  extractGoogleDocId,
   extractPlaceholders,
   getEffectiveBAConfig,
   keyToLabel,
   renderTemplateString,
 } from '../../utils/templateParser.js';
+import { callGasApi, getGasUrl } from '../../utils/gasClient.js';
 import { Card } from '../../components/ui/Card.jsx';
+import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
 import { BeritaAcaraDocument } from '../../components/ui/BeritaAcaraDocument.jsx';
@@ -26,8 +35,11 @@ const BLOCK_TAGS = new Set([
   'qr code',
 ]);
 
+const inputCls =
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
+
 export function AdminBACreate() {
-  const { data, currentUser, generateBeritaAcara } = useApp();
+  const { data, currentUser, generateBeritaAcara, pushToast } = useApp();
   const facilitators = useMemo(
     () => data.users.filter((u) => u.role === 'fasilitator'),
     [data.users]
@@ -36,14 +48,22 @@ export function AdminBACreate() {
   const [selectedInduksiId, setSelectedInduksiId] = useState(data.induksiList[0]?.id || 'master');
   const [selectedFasId, setSelectedFasId] = useState(facilitators[0]?.id || '');
   const [baStep, setBaStep] = useState(1);
-  const [manualValues, setManualValues] = useState({});
-  const [manualFiles, setManualFiles] = useState([]);
-  const [signatureData, setSignatureData] = useState('');
 
-  const { template: effectiveTemplate } = useMemo(
+  const { template: baseTemplate } = useMemo(
     () => getEffectiveBAConfig(data, selectedInduksiId === 'master' ? '' : selectedInduksiId),
     [data, selectedInduksiId]
   );
+
+  // Tahap 1 state: upload/link template sendiri (sama seperti Template Berita Acara)
+  const [customTpl, setCustomTpl] = useState(null);
+  const [pendingFile, setPendingFile] = useState(null);
+  const [generating, setGenerating] = useState(false);
+
+  const activeTemplate = customTpl || baseTemplate;
+
+  const [manualValues, setManualValues] = useState({});
+  const [manualFiles, setManualFiles] = useState([]);
+  const [signatureData, setSignatureData] = useState('');
 
   const [sigConfig] = useState(() => ({
     widthPx: 160,
@@ -53,22 +73,85 @@ export function AdminBACreate() {
     behindText: true,
     opacity: 92,
     offsetY: 4,
-    ...(effectiveTemplate.signatureConfig || {}),
+    ...(baseTemplate.signatureConfig || {}),
   }));
 
-  // Bangun seluruh field secara MANUAL berdasarkan semua {{...}} yang ada di template + extraFields
+  const handleFileUpload = (file) => {
+    if (!file) return;
+    setPendingFile(file);
+    setCustomTpl({
+      ...activeTemplate,
+      sourceMode: 'upload',
+      sourceFileName: file.name,
+    });
+    pushToast(`File "${file.name}" dipilih. Klik Generate Template untuk membaca {{}}.`, 'info');
+  };
+
+  const handleGenerateTemplate = async (overrideUrl = null) => {
+    setGenerating(true);
+    try {
+      let extractedText = '';
+      let extractedHtml = '';
+      const targetUrl = typeof overrideUrl === 'string' ? overrideUrl : activeTemplate.sourceUrl;
+      if (!overrideUrl && activeTemplate.sourceMode === 'upload' && pendingFile) {
+        const ext = (pendingFile.name.split('.').pop() || '').toLowerCase();
+        if (ext === 'docx') {
+          const out = await extractDocxContent(pendingFile);
+          extractedText = out.text;
+          extractedHtml = out.html;
+        } else if (['txt', 'md', 'html', 'htm', 'xml'].includes(ext)) {
+          extractedText = await pendingFile.text();
+          if (ext === 'html' || ext === 'htm') extractedHtml = extractedText;
+        }
+      } else if (targetUrl) {
+        const docId = extractGoogleDocId(targetUrl);
+        if (!docId) {
+          pushToast('Link Google Docs tidak valid.', 'warning');
+          setGenerating(false);
+          return;
+        }
+        if (getGasUrl()) {
+          const res = await callGasApi('ba.readTemplateDoc', { doc_id: docId });
+          if (res?.ok) {
+            extractedText = res.data?.text || '';
+            extractedHtml = res.data?.html || '';
+          }
+        } else {
+          extractedText = activeTemplate.rawContent || '';
+          extractedHtml = activeTemplate.rawHtml || '';
+        }
+      }
+
+      if (extractedText || extractedHtml) {
+        const tags = extractPlaceholders(extractedText);
+        setCustomTpl({
+          ...activeTemplate,
+          rawContent: extractedText,
+          rawHtml: extractedHtml,
+          detectedTags: tags.map((t) => t.key),
+        });
+        pushToast(`Template siap — ${tags.length} placeholder terdeteksi untuk diisi manual.`, 'success');
+      }
+    } catch (err) {
+      pushToast(`Gagal membaca template: ${err.message}`, 'warning');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  // Tahap 2: SEMUA {{...}} dari template menjadi isian manual semua (tanpa auto-fill sistem)
   const adminManualFields = useMemo(() => {
     const fields = [];
     const seen = new Set();
 
     const extraByTag = new Map(
-      (effectiveTemplate.extraFields || []).map((f) => [
+      (activeTemplate.extraFields || []).map((f) => [
         String(f.tagKey || f.id).trim().toLowerCase(),
         f,
       ])
     );
 
-    const detected = extractPlaceholders(effectiveTemplate.rawContent || '');
+    const detected = extractPlaceholders(activeTemplate.rawContent || '');
     detected.forEach((tagObj) => {
       const lower = tagObj.key.toLowerCase();
       if (BLOCK_TAGS.has(lower) || seen.has(lower)) return;
@@ -92,7 +175,7 @@ export function AdminBACreate() {
       }
     });
 
-    (effectiveTemplate.extraFields || []).forEach((f) => {
+    (activeTemplate.extraFields || []).forEach((f) => {
       const lower = String(f.tagKey || f.id).trim().toLowerCase();
       if (!BLOCK_TAGS.has(lower) && !seen.has(lower)) {
         seen.add(lower);
@@ -101,9 +184,8 @@ export function AdminBACreate() {
     });
 
     return fields;
-  }, [effectiveTemplate]);
+  }, [activeTemplate]);
 
-  // Kumpulkan nilai manual berdasarkan tagKey untuk dirender ke template
   const manualTagMap = useMemo(() => {
     const map = {};
     adminManualFields.forEach((f) => {
@@ -135,7 +217,7 @@ export function AdminBACreate() {
     signedAt: nowWibIso(),
     autoSnapshot: {
       induksiCode: selectedInd?.code || 'Manual',
-      induksiTitle: selectedInd?.title || effectiveTemplate.title || 'Berita Acara Manual',
+      induksiTitle: selectedInd?.title || activeTemplate.title || 'Berita Acara Manual',
       bidangStudi: getTagVal('Bidang Studi') || '-',
       facilitatorId: selectedFas?.id || null,
       facilitatorEmail: selectedFas?.email || '',
@@ -149,21 +231,15 @@ export function AdminBACreate() {
       pesertaRows: [],
       taskRows: [],
     },
-    // Override tag tanggal & isi manual langsung di BeritaAcaraDocument
-    manualValues: {
-      ...manualValues,
-      ...Object.fromEntries(
-        adminManualFields.map((f) => [f.id, manualValues[f.id] ?? ''])
-      ),
-    },
+    manualValues,
     facilitatorSignature: signatureData,
     signatureConfig: sigConfig,
   };
 
   const handlePublish = () => {
     generateBeritaAcara({
-      templateId: effectiveTemplate.id,
-      templateSnapshot: effectiveTemplate,
+      templateId: activeTemplate.id,
+      templateSnapshot: activeTemplate,
       induksiId: selectedInd?.id || 'manual',
       facilitatorId: selectedFas?.id || null,
       createdById: currentUser?.id,
@@ -174,7 +250,7 @@ export function AdminBACreate() {
       manualFiles,
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
-      renderedText: renderTemplateString(effectiveTemplate.rawContent || '', manualTagMap),
+      renderedText: renderTemplateString(activeTemplate.rawContent || '', manualTagMap),
     });
     setBaStep(1);
     setManualValues({});
@@ -190,7 +266,7 @@ export function AdminBACreate() {
             Buat Berita Acara Manual (Admin)
           </h2>
           <p className="text-sm text-slate-500">
-            Seluruh isian sesuai kebutuhan template Berita Acara diisi secara manual oleh Admin (tanpa auto-fill sistem).
+            Tahap 1: unggah/tempel template → Tahap 2: isi manual seluruh {'{{}}'} → Tahap 3: Preview → Tahap 4: TTD &amp; Kirim.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -198,6 +274,7 @@ export function AdminBACreate() {
             value={selectedInduksiId}
             onChange={(e) => {
               setSelectedInduksiId(e.target.value);
+              setCustomTpl(null);
               setManualValues({});
               setBaStep(1);
             }}
@@ -228,10 +305,10 @@ export function AdminBACreate() {
       {/* 4-Step Tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {[
-          { id: 1, label: `1. Isi Manual Template (${adminManualFields.length} Field)` },
-          { id: 2, label: '2. Preview Dokumen' },
-          { id: 3, label: '3. Tanda Tangan' },
-          { id: 4, label: '4. Preview Akhir & Kirim' },
+          { id: 1, label: '1. Template Berita Acara & Deteksi {{}}' },
+          { id: 2, label: `2. Isian Manual Semua {{}} (${adminManualFields.length} Field)` },
+          { id: 3, label: '3. Preview Dokumen' },
+          { id: 4, label: '4. Tanda Tangan & Kirim' },
         ].map((st) => (
           <button
             key={st.id}
@@ -248,8 +325,122 @@ export function AdminBACreate() {
         ))}
       </div>
 
+      {/* TAHAP 1: TEMPLATE & DETEKSI {{}} */}
       {baStep === 1 ? (
+        <Card className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-700">
+                Upload Template (.docx) — Deteksi Placeholder Otomatis
+              </label>
+              <div className="flex items-center gap-2">
+                <label className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 bg-slate-50 border border-dashed border-brand-300 rounded-xl cursor-pointer hover:bg-brand-50/40 text-xs font-semibold text-slate-700 min-w-0">
+                  <UploadCloud className="w-4 h-4 text-brand-600 shrink-0" />
+                  <span className="truncate">
+                    {activeTemplate.sourceFileName
+                      ? `Aktif: ${activeTemplate.sourceFileName}`
+                      : 'Pilih file .docx...'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".docx,.txt,.md,.html"
+                    className="sr-only"
+                    onChange={(e) => {
+                      handleFileUpload(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {activeTemplate.sourceFileName ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingFile(null);
+                      setCustomTpl({ ...activeTemplate, sourceFileName: '' });
+                    }}
+                    className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 shrink-0"
+                    title="Batalkan upload"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-700">
+                Atau Tempel Link Google Docs / Drive Template
+              </label>
+              <div className="relative">
+                <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="url"
+                  placeholder="https://docs.google.com/document/d/..."
+                  value={activeTemplate.sourceUrl || ''}
+                  onChange={(e) => {
+                    const url = e.target.value;
+                    const docId = extractGoogleDocId(url);
+                    setCustomTpl({
+                      ...activeTemplate,
+                      sourceMode: 'link',
+                      sourceUrl: url,
+                      sourceDocId: docId,
+                    });
+                    if (docId) handleGenerateTemplate(url);
+                  }}
+                  className={`${inputCls} pl-9 font-mono text-xs`}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <span className="text-xs text-slate-500 flex items-center gap-1.5">
+              <ScanText className="w-4 h-4 text-brand-600" />
+              Terdeteksi <strong>{adminManualFields.length} placeholder</strong> untuk diisi manual di Tahap 2.
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={Sparkles}
+                disabled={generating}
+                onClick={() => handleGenerateTemplate()}
+              >
+                {generating ? 'Membaca Template...' : 'Generate Template'}
+              </Button>
+              <Button size="sm" onClick={() => setBaStep(2)}>
+                Lanjut Isi Manual →
+              </Button>
+            </div>
+          </div>
+
+          {activeTemplate.rawHtml ? (
+            <div
+              className="p-5 rounded-xl border border-slate-200 bg-white max-h-64 overflow-y-auto text-xs sm:text-sm"
+              dangerouslySetInnerHTML={{ __html: activeTemplate.rawHtml }}
+            />
+          ) : activeTemplate.sourceDocId ? (
+            <iframe
+              src={`https://docs.google.com/document/d/${activeTemplate.sourceDocId}/preview`}
+              title="Preview Google Docs"
+              className="w-full h-64 rounded-xl border border-slate-200 bg-white"
+            />
+          ) : null}
+        </Card>
+      ) : null}
+
+      {/* TAHAP 2: SEMUA {{}} MENJADI ISIAN MANUAL */}
+      {baStep === 2 ? (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(1)}>
+              Kembali ke Template
+            </Button>
+            <Button icon={Eye} onClick={() => setBaStep(3)}>
+              Lanjut ke Preview →
+            </Button>
+          </div>
           {adminManualFields.length === 0 ? (
             <Card className="text-xs text-slate-500">
               Belum ada field atau tag <code>{'{{...}}'}</code> pada template Berita Acara yang dipilih.
@@ -263,54 +454,32 @@ export function AdminBACreate() {
               onFilesChange={setManualFiles}
             />
           )}
-
-          <div className="flex justify-end">
-            <Button icon={Eye} onClick={() => setBaStep(2)}>
-              Lanjut ke Preview →
-            </Button>
-          </div>
         </div>
       ) : null}
 
-      {baStep === 2 ? (
+      {/* TAHAP 3: PREVIEW DOKUMEN */}
+      {baStep === 3 ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(1)}>
+            <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(2)}>
               Kembali Edit Isian
             </Button>
-            <Button onClick={() => setBaStep(3)}>Lanjut ke Tanda Tangan →</Button>
+            <Button onClick={() => setBaStep(4)}>Lanjut ke Tanda Tangan &amp; Kirim →</Button>
           </div>
           <BeritaAcaraDocument
-            template={{ ...effectiveTemplate, extraFields: adminManualFields }}
+            template={{ ...activeTemplate, extraFields: adminManualFields }}
             beritaAcara={liveMirrorBA}
             verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
           />
         </div>
       ) : null}
 
-      {baStep === 3 ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(2)}>
-              Kembali ke Preview
-            </Button>
-            <Button icon={Eye} onClick={() => setBaStep(4)}>
-              Preview Akhir (Dengan TTD) →
-            </Button>
-          </div>
-          <SignaturePad
-            value={signatureData}
-            onChange={setSignatureData}
-            label="Tanda Tangan Berita Acara (Behind Text)"
-          />
-        </div>
-      ) : null}
-
+      {/* TAHAP 4: TANDA TANGAN + PREVIEW AKHIR & KIRIM */}
       {baStep === 4 ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(3)}>
-              Ubah Tanda Tangan
+              Kembali ke Preview
             </Button>
             <div className="flex items-center gap-2">
               <Button variant="secondary" icon={Printer} onClick={() => window.print()}>
@@ -321,8 +490,13 @@ export function AdminBACreate() {
               </Button>
             </div>
           </div>
+          <SignaturePad
+            value={signatureData}
+            onChange={setSignatureData}
+            label="Tanda Tangan Berita Acara (Behind Text)"
+          />
           <BeritaAcaraDocument
-            template={{ ...effectiveTemplate, extraFields: adminManualFields }}
+            template={{ ...activeTemplate, extraFields: adminManualFields }}
             beritaAcara={liveMirrorBA}
             verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
           />
