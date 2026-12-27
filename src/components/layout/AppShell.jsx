@@ -14,6 +14,8 @@ import {
   Eye,
   ArrowLeft,
   RefreshCw,
+  Mail,
+  CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { getGasUrl } from '../../utils/gasClient.js';
@@ -32,6 +34,8 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
     isReadOnlyInspect,
     syncingDb,
     syncFromDatabase,
+    saveUserAccount,
+    pushToast,
     switchDemoUser,
     exitAdminInspect,
     logout,
@@ -39,12 +43,38 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
   } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [facilitatorEmailInput, setFacilitatorEmailInput] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [openGroups, setOpenGroups] = useState({
     'peserta-group': true,
     'absensi-group': true,
     tugas: true,
     'berita-acara-group': true,
   });
+
+  const currentEmail = String(currentUser?.email || '').trim();
+  const requiresFacilitatorEmail =
+    currentUser?.role === 'fasilitator' &&
+    !isReadOnlyInspect &&
+    (!currentEmail || currentEmail === '-');
+
+  const handleSaveFacilitatorEmail = (e) => {
+    e.preventDefault();
+    const cleaned = facilitatorEmailInput.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setEmailError('Masukkan alamat email aktif yang valid (contoh: nama@uinjkt.ac.id).');
+      return;
+    }
+    setEmailError('');
+    const ok = saveUserAccount({
+      ...currentUser,
+      email: cleaned,
+    });
+    if (ok) {
+      setFacilitatorEmailInput('');
+      pushToast('Email aktif tersimpan & siap menerima notifikasi Berita Acara.', 'success');
+    }
+  };
 
   const toggleGroup = (groupId) => {
     setOpenGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
@@ -489,6 +519,98 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
           </motion.div>
         </main>
       </div>
+
+      {/* Wajib isi Email Aktif untuk Fasilitator yang emailnya masih kosong (tidak bisa di-skip) */}
+      <AnimatePresence>
+        {requiresFacilitatorEmail ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-900/65 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+              className="relative z-10 w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-elevated overflow-hidden"
+            >
+              <div className="px-6 py-5 border-b border-slate-100 bg-brand-50/60 flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0">
+                  <Mail className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Lengkapi Email Aktif Fasilitator
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Email aktif wajib diisi sebelum masuk portal agar sistem dapat mengirim
+                    notifikasi &amp; salinan Berita Acara ke email Anda.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveFacilitatorEmail} className="p-6 space-y-4">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Nama Fasilitator</span>
+                    <span className="font-bold text-slate-900">{currentUser?.fullName}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Nomor Akun</span>
+                    <span className="font-mono font-bold text-slate-800">{currentUser?.accountNo}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Alamat Email Aktif <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    autoFocus
+                    value={facilitatorEmailInput}
+                    onChange={(e) => {
+                      setFacilitatorEmailInput(e.target.value);
+                      if (emailError) setEmailError('');
+                    }}
+                    placeholder="contoh: dosen@uinjkt.ac.id"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                  />
+                  {emailError ? (
+                    <p className="text-xs font-semibold text-rose-600 mt-1.5">{emailError}</p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      Email ini akan otomatis tersimpan ke akun &amp; database Google Sheets.
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Keluar
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 shadow-card"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Simpan Email &amp; Lanjutkan
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

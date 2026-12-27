@@ -73,7 +73,8 @@ export async function parseFacilitatorXlsx(file) {
       const fullName = getVal('Nama Lengkap', 'Nama', 'fullName', 'full_name');
       const nik = getVal('Password Akses', 'Password', 'nik', 'password') || accountNo.toLowerCase();
       const prodi = getVal('Program Studi', 'Prodi', 'Bidang', 'prodi');
-      const email = getVal('Email Institusi', 'Email', 'email');
+      const rawEmail = getVal('Email Institusi', 'Email', 'email');
+      const email = rawEmail === '-' ? '' : rawEmail;
       const statusStr = getVal('Status', 'status').toUpperCase();
 
       return {
