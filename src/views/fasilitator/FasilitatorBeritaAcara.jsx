@@ -433,13 +433,28 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     if (baStep === 1 && pdfPreviewUrl) {
       setPdfPreviewUrl('');
     }
-    if (baStep === 2 && effectiveTemplate?.sourceDocId && getGasUrl()) {
-      handleGeneratePdfPreview(true);
-    }
     if (baStep === 3 && effectiveTemplate?.sourceDocId && getGasUrl()) {
       handleGeneratePdfPreview(false);
     }
   }, [baStep]);
+
+  // Auto-refresh preview PDF TTD di Step 2 secara debounce (1 detik setelah selesai menggeser slider / menggambar TTD)
+  useEffect(() => {
+    if (baStep !== 2 || !effectiveTemplate?.sourceDocId || !getGasUrl()) return;
+    const timer = window.setTimeout(() => {
+      handleGeneratePdfPreview(true);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    baStep,
+    signatureData,
+    sigConfig.widthPx,
+    sigConfig.heightPx,
+    sigConfig.offsetX,
+    sigConfig.offsetY,
+    sigConfig.align,
+    sigConfig.behindText,
+  ]);
 
   const handlePublish = () => {
     const submitTimeIso = effectiveSignedIso;
@@ -814,13 +829,73 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                     </div>
                   </Card>
                 </div>
-                <div className="xl:col-span-6 xl:sticky xl:top-4 max-h-[80vh] overflow-y-auto rounded-2xl">
-                  <BeritaAcaraDocument
-                    template={effectiveTemplate}
-                    beritaAcara={liveMirrorBA}
-                    pdfPreviewUrl={pdfPreviewUrl}
-                    verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-                  />
+                <div className="xl:col-span-6 xl:sticky xl:top-4 space-y-3">
+                  {/* Live 60fps Visual Preview Kotak TTD (Instan saat geser slider) */}
+                  <Card padding="p-4" className="bg-white border-brand-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-brand-700">
+                        Live Preview Posisi TTD (Instan)
+                      </span>
+                      {pdfGenerating ? (
+                        <span className="text-[11px] font-semibold text-amber-600">
+                          Menyinkronkan ke PDF Docs...
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 flex justify-center">
+                      <div
+                        className="relative w-full max-w-[300px] min-h-[120px] flex flex-col justify-between text-center overflow-visible"
+                        style={{
+                          alignItems:
+                            sigConfig.align === 'left'
+                              ? 'flex-start'
+                              : sigConfig.align === 'right'
+                              ? 'flex-end'
+                              : 'center',
+                        }}
+                      >
+                        <p className="relative z-10 text-xs font-semibold text-slate-700 w-full text-center">
+                          Dosen,
+                        </p>
+                        {signatureData ? (
+                          <img
+                            src={signatureData}
+                            alt="Live Preview TTD"
+                            className={`pointer-events-none select-none object-contain mix-blend-multiply ${
+                              sigConfig.behindText ? 'z-0' : 'z-20'
+                            }`}
+                            style={{
+                              width: `${sigConfig.widthPx}px`,
+                              height: `${sigConfig.heightPx}px`,
+                              opacity: (sigConfig.opacity ?? 92) / 100,
+                              transform: `translate(${sigConfig.offsetX || 0}px, ${sigConfig.offsetY || 0}px)`,
+                            }}
+                          />
+                        ) : (
+                          <div className="my-2 px-3 py-2 border border-dashed border-slate-300 rounded-lg text-[10px] text-slate-400">
+                            Gores atau upload TTD di sebelah kiri
+                          </div>
+                        )}
+                        <div className="relative z-10 w-full text-center pt-1">
+                          <p className="text-xs font-bold text-slate-900">
+                            {currentSnapshot.facilitatorName || 'Nama Dosen'}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            NIP. {manualValues['ba-f-nip'] || '...'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+
+                  <div className="max-h-[68vh] overflow-y-auto rounded-2xl">
+                    <BeritaAcaraDocument
+                      template={effectiveTemplate}
+                      beritaAcara={liveMirrorBA}
+                      pdfPreviewUrl={pdfPreviewUrl}
+                      verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
