@@ -77,6 +77,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const [execDuration, setExecDuration] = useState('8 Jam');
   const [previewBA, setPreviewBA] = useState(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+  const [pdfFileId, setPdfFileId] = useState('');
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
@@ -419,6 +420,9 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       });
       if (res?.ok && res?.data?.preview_url) {
         setPdfPreviewUrl(res.data.preview_url);
+        if (!signatureOnly && res.data.pdf_file_id) {
+          setPdfFileId(res.data.pdf_file_id);
+        }
       } else if (res && !res.ok) {
         pushToast(res.message || 'Gagal menyusun Preview PDF Asli dari Google Docs.', 'warning');
       }
@@ -502,13 +506,20 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         }),
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
+      driveFileId: pdfFileId || '',
+      driveUrl: pdfFileId ? `https://drive.google.com/uc?export=download&id=${pdfFileId}` : '',
       replacements: valueMap,
       renderedText: renderTemplateString(effectiveTemplate.rawContent || '', valueMap),
     });
+    const issuedPreviewUrl =
+      pdfPreviewUrl ||
+      (pdfFileId ? `https://drive.google.com/file/d/${pdfFileId}/preview` : '');
     setBaStep(1);
     setManualValues({});
     setSignatureData('');
-    setPreviewBA(saved);
+    setPdfPreviewUrl('');
+    setPdfFileId('');
+    setPreviewBA(saved ? { ...saved, pdfPreviewUrl: issuedPreviewUrl } : null);
   };
 
   return (
@@ -1012,31 +1023,62 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         open={Boolean(previewBA)}
         onClose={() => setPreviewBA(null)}
         title="Pratinjau Dokumen Berita Acara"
-        description="Gunakan tombol Cetak / Simpan PDF untuk mengekspor dokumen resmi."
+        description="Dokumen resmi lengkap dengan data, tabel, dan tanda tangan."
         size="2xl"
         footer={
           <>
             <Button variant="secondary" onClick={() => setPreviewBA(null)}>
               Tutup
             </Button>
-            <Button icon={Printer} onClick={() => window.print()}>
-              Cetak / Simpan PDF
-            </Button>
+            {(() => {
+              const liveBa =
+                (previewBA && data.beritaAcara.find((b) => b.id === previewBA.id)) || previewBA;
+              const dlUrl = liveBa?.driveFileId
+                ? `https://drive.google.com/uc?export=download&id=${liveBa.driveFileId}`
+                : liveBa?.driveUrl || '';
+              return dlUrl ? (
+                <a
+                  href={dlUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-700"
+                >
+                  <Printer className="w-4 h-4" />
+                  Unduh PDF Asli
+                </a>
+              ) : (
+                <Button icon={Printer} onClick={() => window.print()}>
+                  Cetak / Simpan PDF
+                </Button>
+              );
+            })()}
           </>
         }
       >
-        <BeritaAcaraDocument
-          template={
-            previewBA?.templateSnapshot ||
-            getEffectiveBAConfig(data, previewBA?.induksiId).template
-          }
-          beritaAcara={previewBA}
-          verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-          onOpenVerification={(docNum) => {
-            setPreviewBA(null);
-            window.open(`/?verify=${encodeURIComponent(docNum)}`, '_blank');
-          }}
-        />
+        {(() => {
+          const liveBa =
+            (previewBA && data.beritaAcara.find((b) => b.id === previewBA.id)) || previewBA;
+          const modalPdfUrl =
+            previewBA?.pdfPreviewUrl ||
+            (liveBa?.driveFileId
+              ? `https://drive.google.com/file/d/${liveBa.driveFileId}/preview`
+              : '');
+          return (
+            <BeritaAcaraDocument
+              template={
+                liveBa?.templateSnapshot ||
+                getEffectiveBAConfig(data, liveBa?.induksiId).template
+              }
+              beritaAcara={liveBa}
+              pdfPreviewUrl={modalPdfUrl}
+              verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+              onOpenVerification={(docNum) => {
+                setPreviewBA(null);
+                window.open(`/?verify=${encodeURIComponent(docNum)}`, '_blank');
+              }}
+            />
+          );
+        })()}
       </Modal>
     </div>
   );
