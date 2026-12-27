@@ -704,14 +704,8 @@ export function AppProvider({ children }) {
           driveFolderId: d.drive_folder_id || induksiObj.driveFolderId || '',
           tasksFolderId: d.tasks_folder_id || induksiObj.tasksFolderId || '',
           baFolderId: d.ba_folder_id || induksiObj.baFolderId || '',
-          taskFolderUrl:
-            induksiObj.taskFolderUrl && !induksiObj.taskFolderUrl.includes('auto-')
-              ? induksiObj.taskFolderUrl
-              : d.tasks_folder_url || '',
-          recordingFolderUrl:
-            induksiObj.recordingFolderUrl && !induksiObj.recordingFolderUrl.includes('auto-')
-              ? induksiObj.recordingFolderUrl
-              : d.recording_folder_url || '',
+          taskFolderUrl: d.tasks_folder_url || induksiObj.taskFolderUrl || '',
+          recordingFolderUrl: d.recording_folder_url || induksiObj.recordingFolderUrl || '',
           kelasTaskUrls: d.kelas_task_urls || induksiObj.kelasTaskUrls || {},
           kelasRecordingUrls: d.kelas_recording_urls || induksiObj.kelasRecordingUrls || {},
         };

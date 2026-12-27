@@ -147,19 +147,29 @@ function nowWibIso_() {
 
 function getOrCreateFolder_(parentFolder, name) {
   const iter = parentFolder.getFoldersByName(name);
-  if (iter.hasNext()) return iter.next();
+  while (iter.hasNext()) {
+    const f = iter.next();
+    if (!f.isTrashed()) return f;
+  }
   return parentFolder.createFolder(name);
+}
+
+function shareFolderView_(folder) {
+  try {
+    folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {}
+  return folder;
 }
 
 function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
   const root = DriveApp.getFolderById(getConfig_().rootFolderId);
   const folderName = induksiCode + ' - ' + induksiTitle;
-  const sessionFolder = getOrCreateFolder_(root, folderName);
+  const sessionFolder = shareFolderView_(getOrCreateFolder_(root, folderName));
   const adminFolder = getOrCreateFolder_(sessionFolder, '01_Administrasi');
   const absensiFolder = getOrCreateFolder_(sessionFolder, '02_Absensi');
-  const tasksFolder = getOrCreateFolder_(sessionFolder, '03_Tugas_Mahasiswa');
+  const tasksFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '03_Tugas_Mahasiswa'));
   const baFolder = getOrCreateFolder_(sessionFolder, '04_Berita_Acara');
-  const docsFolder = getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi');
+  const docsFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi'));
 
   const classes = Array.isArray(classesList) ? classesList : [];
   const mainFolders = [adminFolder, absensiFolder, tasksFolder, baFolder, docsFolder];
@@ -170,8 +180,14 @@ function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
     if (!cleanKelas) return;
     mainFolders.forEach(function (parent, idx) {
       const sub = getOrCreateFolder_(parent, cleanKelas);
-      if (idx === 2) kelasTaskUrls[cleanKelas] = sub.getUrl();
-      if (idx === 4) kelasRecordingUrls[cleanKelas] = sub.getUrl();
+      if (idx === 2) {
+        shareFolderView_(sub);
+        kelasTaskUrls[cleanKelas] = sub.getUrl();
+      }
+      if (idx === 4) {
+        shareFolderView_(sub);
+        kelasRecordingUrls[cleanKelas] = sub.getUrl();
+      }
     });
   });
 
