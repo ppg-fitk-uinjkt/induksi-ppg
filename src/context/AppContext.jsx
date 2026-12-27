@@ -1599,8 +1599,19 @@ export function AppProvider({ children }) {
         // Jika backend GAS terhubung, kirim email asli ke email Dosen yang bersangkutan
         if (getGasUrl() && recipientEmail) {
           const origin = typeof window !== 'undefined' ? window.location.origin : '';
-          const baseVerify = prev.siteSettings?.verificationBaseUrl?.trim() || `${origin}/?verify=`;
-          const verifyUrl = `${baseVerify}${baseVerify.includes('?') && !baseVerify.endsWith('=') ? '&verify=' : ''}${encodeURIComponent(saved.docNumber || '')}`;
+          const rawBaseVerify = prev.siteSettings?.verificationBaseUrl?.trim() || '';
+          const baseVerify = rawBaseVerify
+            ? `${rawBaseVerify.replace(/\/$/, '')}${
+                rawBaseVerify.includes('verify=')
+                  ? rawBaseVerify.endsWith('=')
+                    ? ''
+                    : '&verify='
+                  : rawBaseVerify.includes('?')
+                  ? '&verify='
+                  : '/?verify='
+              }`
+            : `${origin}/?verify=`;
+          const verifyUrl = `${baseVerify}${encodeURIComponent(saved.docNumber || '')}`;
           callGasApi('ba.sendEmailNotification', {
             ba_id: saved.id,
             recipient_email: recipientEmail,

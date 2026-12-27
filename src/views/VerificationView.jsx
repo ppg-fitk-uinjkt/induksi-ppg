@@ -50,29 +50,26 @@ export function VerificationView({ docNumber, onBack }) {
     <div className="min-h-screen bg-canvas flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-2xl space-y-4">
         <Card className="space-y-6 p-6 sm:p-8 shadow-elevated">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-brand-600 text-white flex items-center justify-center shadow-card shrink-0">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-brand-700">
-                  Laman Keabsahan Dokumen Resmi
-                </p>
-                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                  {data.siteSettings?.appName || 'Web Induksi PPG'}
-                </h1>
-              </div>
-            </div>
+          <div className="text-center space-y-2 border-b border-slate-100 pb-5">
             {loading ? (
               <Badge tone="info">MEMERIKSA KEABSAHAN...</Badge>
             ) : ba ? (
               <Badge tone="brand" icon={CheckCircle2}>
-                DOKUMEN SAH &amp; TERVERIFIKASI
+                TERVERIFIKASI
               </Badge>
             ) : (
               <Badge tone="danger">NOMOR SURAT TIDAK DITEMUKAN</Badge>
             )}
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 uppercase tracking-tight">
+              BERITA ACARA PELAKSANAAN INDUKSI
+            </h1>
+            {ba ? (
+              <p className="text-xs text-slate-600">
+                Nomor Surat Resmi:{' '}
+                <span className="font-bold font-mono text-slate-900">{ba.docNumber}</span>
+                {ba.signedAt ? ` • ${formatDateTimeID(ba.signedAt)}` : ''}
+              </p>
+            ) : null}
           </div>
 
           {loading ? (
@@ -81,51 +78,31 @@ export function VerificationView({ docNumber, onBack }) {
             </div>
           ) : ba ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-brand-50/70 border border-brand-200/80 space-y-1">
-                <p className="text-[11px] font-bold uppercase text-brand-700">Nomor Surat Resmi</p>
-                <p className="text-base sm:text-lg font-extrabold font-mono text-slate-900">
-                  {ba.docNumber}
-                </p>
+              <div className="divide-y divide-slate-100 text-xs sm:text-sm">
+                {[
+                  ['Kegiatan Induksi', `${ba.autoSnapshot?.induksiCode || '-'} — ${ba.autoSnapshot?.induksiTitle || '-'}`],
+                  ['Bidang Studi', ba.autoSnapshot?.bidangStudi || '-'],
+                  ['Dosen Pengampu', ba.autoSnapshot?.facilitatorName || '-'],
+                  ['Pelaksana / Pelapor', ba.autoSnapshot?.reporterName || ba.autoSnapshot?.facilitatorName || '-'],
+                  ['Hari, Tanggal', ba.autoSnapshot?.hariTanggal || sched.hariTanggal || '-'],
+                  ['Waktu Pelaksanaan', ba.autoSnapshot?.execTime || '-'],
+                  ['Lokasi', ba.autoSnapshot?.locationName || '-'],
+                ].map(([lbl, val]) => (
+                  <div key={lbl} className="py-2.5 flex items-start justify-between gap-4">
+                    <span className="text-slate-500 shrink-0">{lbl}</span>
+                    <span className="font-bold text-slate-900 text-right">{val}</span>
+                  </div>
+                ))}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-1">
-                  <p className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-brand-600" />
-                    Kegiatan Induksi
-                  </p>
-                  <p className="font-bold text-slate-900">
-                    {ba.autoSnapshot?.induksiCode} — {ba.autoSnapshot?.induksiTitle}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Bidang Studi: {ba.autoSnapshot?.bidangStudi || '-'}
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-1">
-                  <p className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1.5">
-                    <CalendarDays className="w-3.5 h-3.5 text-brand-600" />
-                    Jadwal Pelaksanaan
-                  </p>
-                  <p className="font-bold text-slate-900">{sched.hariTanggal}</p>
-                  <p className="text-xs text-slate-500">
-                    Diterbitkan: {formatDateTimeID(ba.signedAt)}
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-1 sm:col-span-2">
-                  <p className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1.5">
-                    <UserCheck className="w-3.5 h-3.5 text-brand-600" />
-                    Penanggung Jawab &amp; Fasilitator
-                  </p>
-                  <p className="font-bold text-slate-900">
-                    {ba.autoSnapshot?.facilitatorName || '-'}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    NIP: {ba.autoSnapshot?.nipFasilitator || '-'} • Kehadiran:{' '}
-                    {ba.autoSnapshot?.hadir ?? 0}/{ba.autoSnapshot?.totalPeserta ?? 0} peserta
-                  </p>
-                </div>
+              <div className="p-4 rounded-2xl border border-sky-200 bg-sky-50/70 text-xs sm:text-sm text-slate-800 leading-relaxed">
+                Berita Acara kegiatan{' '}
+                <strong>
+                  {ba.autoSnapshot?.induksiCode} — {ba.autoSnapshot?.induksiTitle}
+                </strong>{' '}
+                oleh <strong>{ba.autoSnapshot?.facilitatorName || 'Dosen'}</strong> telah{' '}
+                <strong className="text-emerald-700">DIVERIFIKASI</strong> dan tercatat resmi dalam
+                sistem {data.siteSettings?.appName || 'Web Induksi PPG FITK UIN Jakarta'}.
               </div>
             </div>
           ) : (
