@@ -1,6 +1,56 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getInduksiScheduleParts, renderTemplateString } from '../../utils/templateParser.js';
+
+function ScaledA4Sheet({ children }) {
+  const outerRef = useRef(null);
+  const innerRef = useRef(null);
+  const [scale, setScale] = useState(1);
+  const [scaledHeight, setScaledHeight] = useState(null);
+
+  useEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+
+    const recalc = () => {
+      const availW = outer.clientWidth;
+      if (!availW) return;
+      const nextScale = Math.min(1, availW / 794);
+      setScale(nextScale);
+      setScaledHeight(Math.ceil(inner.scrollHeight * nextScale));
+    };
+
+    recalc();
+    const ro = new ResizeObserver(recalc);
+    ro.observe(outer);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [children]);
+
+  return (
+    <div ref={outerRef} className="w-full overflow-hidden">
+      <div
+        className="mx-auto"
+        style={{
+          width: `${Math.round(794 * scale)}px`,
+          height: scaledHeight ? `${scaledHeight}px` : 'auto',
+        }}
+      >
+        <div
+          ref={innerRef}
+          className="print-only-area w-[794px] bg-white border border-slate-300 shadow-sm px-[56px] py-[44px] text-slate-900 [overflow-wrap:anywhere]"
+          style={{
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Tampilan resmi Berita Acara Pelaksanaan Kegiatan Induksi (LPTK UIN Syarif Hidayatullah Jakarta)
@@ -274,7 +324,7 @@ export function BeritaAcaraDocument({
     const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(cleanRawHtml);
 
     return (
-      <div className="print-only-area w-full max-w-[210mm] mx-auto bg-white border border-slate-300 shadow-sm px-6 py-8 sm:px-[18mm] sm:py-[15mm] text-slate-900 overflow-x-auto">
+      <ScaledA4Sheet>
         {segments.map((seg, i) => {
           const lower = seg.trim().toLowerCase();
           if (/^\{\{\s*data presensi\s*\}\}$/.test(lower)) {
@@ -330,7 +380,7 @@ export function BeritaAcaraDocument({
             {!hasTtdInTemplate ? renderSignatureBox() : <div />}
           </div>
         )}
-      </div>
+      </ScaledA4Sheet>
     );
   }
 
