@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ShieldCheck, CheckCircle2, CalendarDays, UserCheck, ArrowLeft, FileText } from 'lucide-react';
 import { useApp } from '../context/AppContext.jsx';
+import { callGasApi, getGasUrl } from '../utils/gasClient.js';
 import { formatDateTimeID } from '../utils/geo.js';
 import { getInduksiScheduleParts } from '../utils/templateParser.js';
 import { Card } from '../components/ui/Card.jsx';
@@ -13,10 +14,36 @@ import { Button } from '../components/ui/Button.jsx';
 export function VerificationView({ docNumber, onBack }) {
   const { data } = useApp();
   const decoded = decodeURIComponent(docNumber || '');
-  const ba = data.beritaAcara.find(
+  const localBa = data.beritaAcara.find(
     (b) => b.docNumber?.toLowerCase() === decoded.toLowerCase()
   );
+  const [remoteBa, setRemoteBa] = useState(null);
+  const [loading, setLoading] = useState(() => Boolean(!localBa && decoded && getGasUrl()));
 
+  useEffect(() => {
+    if (localBa || !decoded || !getGasUrl()) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    callGasApi('ba.verifyPublic', { docNumber: decoded })
+      .then((res) => {
+        if (!active) return;
+        if (res?.ok && res?.data?.beritaAcara) {
+          setRemoteBa(res.data.beritaAcara);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [localBa, decoded]);
+
+  const ba = localBa || remoteBa;
   const sched = getInduksiScheduleParts(ba?.autoSnapshot?.startAt);
 
   return (
@@ -37,7 +64,9 @@ export function VerificationView({ docNumber, onBack }) {
                 </h1>
               </div>
             </div>
-            {ba ? (
+            {loading ? (
+              <Badge tone="info">MEMERIKSA KEABSAHAN...</Badge>
+            ) : ba ? (
               <Badge tone="brand" icon={CheckCircle2}>
                 DOKUMEN SAH &amp; TERVERIFIKASI
               </Badge>
@@ -46,7 +75,11 @@ export function VerificationView({ docNumber, onBack }) {
             )}
           </div>
 
-          {ba ? (
+          {loading ? (
+            <div className="p-6 rounded-2xl border border-slate-200 bg-slate-50 text-center text-sm font-medium text-slate-600">
+              Sedang memverifikasi keabsahan nomor surat ke server...
+            </div>
+          ) : ba ? (
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-brand-50/70 border border-brand-200/80 space-y-1">
                 <p className="text-[11px] font-bold uppercase text-brand-700">Nomor Surat Resmi</p>

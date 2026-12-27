@@ -1263,6 +1263,44 @@ function doPost(e) {
         }
         return jsonResponse_(true, 'Public settings', { siteSettings: siteSettings });
       }
+      case 'ba.verifyPublic': {
+        const docNum = String(payload.docNumber || '').trim().toLowerCase();
+        if (!docNum) {
+          return jsonResponse_(false, 'Nomor surat kosong.');
+        }
+        const baRows = readSheetObjects_('BeritaAcara');
+        let matched = null;
+        for (let i = 0; i < baRows.length; i++) {
+          const r = baRows[i];
+          if (String(r.doc_number || '').trim().toLowerCase() === docNum) {
+            let snap = {};
+            try {
+              snap = JSON.parse(r.autofill_snapshot_json || '{}');
+            } catch (err) {}
+            matched = {
+              id: r.id,
+              docNumber: r.doc_number,
+              signedAt: r.signed_at,
+              status: r.status || 'published',
+              autoSnapshot: {
+                induksiCode: snap.induksiCode || '-',
+                induksiTitle: snap.induksiTitle || '-',
+                bidangStudi: snap.bidangStudi || '-',
+                facilitatorName: snap.facilitatorName || '-',
+                reporterRole: snap.reporterRole || 'Dosen',
+                startAt: snap.startAt || r.signed_at || '',
+                hadir: snap.hadir || 0,
+                totalPeserta: snap.totalPeserta || 0,
+              },
+            };
+            break;
+          }
+        }
+        if (!matched) {
+          return jsonResponse_(false, 'Nomor surat tidak ditemukan di database.');
+        }
+        return jsonResponse_(true, 'Dokumen sah & terverifikasi', { beritaAcara: matched });
+      }
       case 'users.upsertBatch': {
         const res = upsertUsersBatch_(payload.users || []);
         return jsonResponse_(true, 'Data user disimpan ke sheet Users', res);
