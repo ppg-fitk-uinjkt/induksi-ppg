@@ -109,13 +109,38 @@ export function PesertaAssignments({ induksiId }) {
 
   const handleStartStudiKasus = (asgId) => {
     if (!asgId || !currentUser?.id) return;
+    if (activeSkCtx && (!activeSkCtx.schedule || !activeSkCtx.paket)) {
+      pushToast(
+        'Dosen pendamping belum mengatur & menyetujui Paket Soal Studi Kasus untuk sesi ini.',
+        'warning'
+      );
+      return;
+    }
     const nowMs = Date.now();
     try {
       localStorage.setItem(`sk_started_at_${asgId}_${currentUser.id}`, String(nowMs));
     } catch {
       // ignore storage error
     }
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore fullscreen error
+    }
     setTick((t) => t + 1);
+  };
+
+  const closeActiveAsg = () => {
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+    setActiveAsg(null);
   };
 
   const getEffectiveDueForAssignment = (asg, skCtx) => {
@@ -134,6 +159,14 @@ export function PesertaAssignments({ induksiId }) {
     const existing = data.submissions.find(
       (s) => s.assignmentId === asg.id && s.participantId === currentUser?.id
     );
+    const skCtx = getStudiKasusContext(asg);
+    if (skCtx && (!skCtx.schedule || !skCtx.paket) && !existing?.submittedAt) {
+      pushToast(
+        'Dosen pendamping belum mengatur & menyetujui Paket Soal Studi Kasus untuk sesi ini.',
+        'warning'
+      );
+      return;
+    }
     setValues(existing?.answers ? JSON.parse(JSON.stringify(existing.answers)) : {});
     setFiles(existing?.files ? JSON.parse(JSON.stringify(existing.files)) : []);
     setActiveAsg(asg);
@@ -145,6 +178,7 @@ export function PesertaAssignments({ induksiId }) {
       )
     : null;
   const activeSkCtx = getStudiKasusContext(activeAsg);
+  const activeIsSkReady = !activeSkCtx || Boolean(activeSkCtx.schedule && activeSkCtx.paket);
   const activeSkDuration = activeSkCtx?.schedule?.durationMinutes ?? 30;
   const activeSkStartedAt = activeSkCtx ? getSkStartedAt(activeAsg?.id) : null;
   const activeNeedsStart = Boolean(activeSkCtx && !activeSkStartedAt);
@@ -165,7 +199,8 @@ export function PesertaAssignments({ induksiId }) {
       activeSub.status !== 'revision'
   );
   const isReadOnlyModal =
-    activeIsClosed || activeIsGradedLocked || activeEditExhausted;
+    activeIsClosed || activeIsGradedLocked || activeEditExhausted || !activeIsSkReady;
+  const isFullscreenWorkspace = Boolean(activeAsg && !isReadOnlyModal && !activeNeedsStart);
   const activeExpandedFields = expandFields(activeAsg);
 
   const handleSubmit = () => {
@@ -192,7 +227,7 @@ export function PesertaAssignments({ induksiId }) {
       answers: values,
       files,
     });
-    setActiveAsg(null);
+    closeActiveAsg();
   };
 
   const formatAnswerSummary = (val) => {
@@ -206,7 +241,7 @@ export function PesertaAssignments({ induksiId }) {
       <div>
         <h2 className="text-lg font-extrabold text-slate-900">Daftar Penugasan (WIB)</h2>
         <p className="text-sm text-slate-500">
-          Form tutup otomatis sesuai timer WIB. Jika sudah dinilai Fasilitator, jawaban terkunci (kecuali dikembalikan untuk revisi).
+          Form tutup otomatis sesuai timer WIB. Jika sudah dinilai Dosen, jawaban terkunci (kecuali dikembalikan untuk revisi).
         </p>
       </div>
 
@@ -225,6 +260,7 @@ export function PesertaAssignments({ induksiId }) {
             (s) => s.assignmentId === asg.id && s.participantId === currentUser?.id
           );
           const skCtx = getStudiKasusContext(asg);
+          const isSkReady = !skCtx || Boolean(skCtx.schedule && skCtx.paket);
           const skDuration = skCtx?.schedule?.durationMinutes ?? 30;
           const skStartedAt = skCtx ? getSkStartedAt(asg.id) : null;
           const effectiveDue = getEffectiveDueForAssignment(asg, skCtx);
@@ -251,7 +287,11 @@ export function PesertaAssignments({ induksiId }) {
                     {skCtx ? <Badge tone="info">Studi Kasus</Badge> : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {isClosed ? (
+                    {!isSkReady ? (
+                      <Badge tone="warning" icon={Lock}>
+                        Menunggu Paket Soal Dosen
+                      </Badge>
+                    ) : isClosed ? (
                       <Badge tone="danger" icon={Lock}>
                         Ditutup Otomatis
                       </Badge>
@@ -323,11 +363,14 @@ export function PesertaAssignments({ induksiId }) {
 
               <div className="pt-2 border-t border-slate-100 flex justify-end">
                 <Button
-                  icon={isClosed || isGradedLocked || editExhausted ? FileText : ClipboardCheck}
-                  variant={isClosed || isGradedLocked || editExhausted ? 'secondary' : 'primary'}
+                  icon={!isSkReady || isClosed || isGradedLocked || editExhausted ? Lock : ClipboardCheck}
+                  variant={!isSkReady || isClosed || isGradedLocked || editExhausted ? 'secondary' : 'primary'}
+                  disabled={!isSkReady && !sub?.submittedAt}
                   onClick={() => openAssignment(asg)}
                 >
-                  {isClosed || isGradedLocked
+                  {!isSkReady && !sub?.submittedAt
+                    ? 'Menunggu Pengaturan Dosen'
+                    : isClosed || isGradedLocked
                     ? 'Lihat Rangkuman Jawaban'
                     : !sub?.submittedAt
                     ? skCtx && !skStartedAt
@@ -345,42 +388,108 @@ export function PesertaAssignments({ induksiId }) {
         })}
       </div>
 
+      {/* Fullscreen Workspace saat mengerjakan tugas */}
+      {isFullscreenWorkspace ? (
+        <div className="fixed inset-0 z-50 bg-slate-100 flex flex-col overflow-hidden">
+          <div className="bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4 shadow-sm shrink-0">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-slate-900 text-white">
+                  {activeAsg.code}
+                </span>
+                <h2 className="text-base sm:text-xl font-extrabold text-slate-950 truncate">
+                  {activeAsg.title}
+                </h2>
+              </div>
+              <p className="text-xs font-medium text-slate-600 mt-0.5">
+                Tutup otomatis: {formatDateTimeID(activeEffectiveDue)} •{' '}
+                {activeMaxEdits < 0
+                  ? 'Edit tanpa batas'
+                  : `Sisa edit: ${Math.max(0, activeMaxEdits - activeEditCount)}x`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 ml-auto">
+              <div className="flex items-center gap-2.5 px-4 sm:px-6 py-2.5 rounded-2xl bg-brand-700 text-white shadow-lg">
+                <Clock className="w-6 h-6 shrink-0" />
+                <div className="leading-none">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-white/80">
+                    Sisa Waktu
+                  </p>
+                  <p className="text-xl sm:text-3xl font-black tabular-nums tracking-tight mt-0.5">
+                    {activeCountdown.label}
+                  </p>
+                </div>
+              </div>
+              <Button variant="secondary" onClick={closeActiveAsg}>
+                Keluar
+              </Button>
+              <Button icon={Send} onClick={handleSubmit}>
+                {activeSub?.submittedAt ? 'Simpan Perubahan' : 'Kumpulkan & Simpan'}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+            <div className="max-w-4xl mx-auto space-y-5">
+              {activeSkCtx?.paket ? (
+                <div className="p-5 sm:p-6 rounded-2xl bg-sky-50 border-2 border-sky-200 space-y-2">
+                  <div className="flex items-center gap-2 text-sky-950 font-extrabold text-sm sm:text-base">
+                    <BookOpen className="w-5 h-5 text-sky-700" />
+                    {activeSkCtx.paket.code} [{activeSkCtx.paket.category}] —{' '}
+                    {activeSkCtx.paket.title}
+                  </div>
+                  <p className="text-sm sm:text-base font-medium text-slate-900 leading-relaxed">
+                    {activeSkCtx.paket.caseText}
+                  </p>
+                </div>
+              ) : null}
+
+              <DynamicFormRenderer
+                fields={activeExpandedFields}
+                values={values}
+                files={files}
+                onChange={setValues}
+                onFilesChange={setFiles}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <Modal
-        open={Boolean(activeAsg)}
-        onClose={() => setActiveAsg(null)}
+        open={Boolean(activeAsg && !isFullscreenWorkspace)}
+        onClose={closeActiveAsg}
         title={activeAsg ? `${activeAsg.code} — ${activeAsg.title}` : ''}
         description={
           activeIsClosed
             ? `Waktu pengerjaan sudah berakhir (${formatDateTimeID(activeEffectiveDue)}). Berikut rangkuman jawaban Anda.`
             : activeIsGradedLocked
-            ? 'Tugas sudah dinilai Fasilitator — hanya bisa dilihat kecuali dikembalikan untuk revisi.'
+            ? 'Tugas sudah dinilai Dosen — hanya bisa dilihat kecuali dikembalikan untuk revisi.'
             : activeAsg?.description
         }
         size="xl"
         footer={
           isReadOnlyModal ? (
-            <Button variant="secondary" onClick={() => setActiveAsg(null)}>
+            <Button variant="secondary" onClick={closeActiveAsg}>
               Tutup Rangkuman
             </Button>
           ) : activeNeedsStart ? (
             <>
-              <Button variant="secondary" onClick={() => setActiveAsg(null)}>
+              <Button variant="secondary" onClick={closeActiveAsg}>
                 Tutup
               </Button>
-              <Button icon={Play} onClick={() => handleStartStudiKasus(activeAsg.id)}>
-                Mulai Mengerjakan ({activeSkDuration} Menit)
+              <Button
+                icon={Play}
+                disabled={!activeIsSkReady}
+                onClick={() => handleStartStudiKasus(activeAsg.id)}
+              >
+                {activeIsSkReady
+                  ? `Mulai Mengerjakan (${activeSkDuration} Menit)`
+                  : 'Menunggu Pengaturan Dosen'}
               </Button>
             </>
-          ) : (
-            <>
-              <Button variant="secondary" onClick={() => setActiveAsg(null)}>
-                Batal
-              </Button>
-              <Button icon={Send} onClick={handleSubmit}>
-                {activeSub?.submittedAt ? 'Simpan Perubahan Jawaban' : 'Kumpulkan & Simpan ke Drive'}
-              </Button>
-            </>
-          )
+          ) : null
         }
       >
         {activeAsg ? (
@@ -391,9 +500,11 @@ export function PesertaAssignments({ induksiId }) {
                 <div className="text-xs space-y-1">
                   <p className="font-extrabold text-sm">
                     {activeIsGradedLocked
-                      ? 'Tugas Sudah Dinilai Fasilitator (Terkunci)'
+                      ? 'Tugas Sudah Dinilai Dosen (Terkunci)'
                       : activeIsClosed
                       ? 'Waktu Habis — Form Ditutup Otomatis (WIB)'
+                      : !activeIsSkReady
+                      ? 'Dosen Pendamping Belum Mengatur Paket Soal Studi Kasus'
                       : 'Batas Kesempatan Edit Sudah Terpenuhi'}
                   </p>
                   <p>
@@ -512,7 +623,7 @@ export function PesertaAssignments({ induksiId }) {
                   </div>
                 ) : (
                   <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    Fasilitator pendamping belum memilih Paket Soal Studi Kasus untuk sesi ini.
+                    Dosen pendamping belum memilih Paket Soal Studi Kasus untuk sesi ini.
                   </div>
                 )
               ) : null}

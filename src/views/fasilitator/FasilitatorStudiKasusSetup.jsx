@@ -10,7 +10,7 @@ import { EmptyState } from '../../components/ui/EmptyState.jsx';
 const inputCls =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
 
-export function FasilitatorStudiKasusSetup() {
+export function FasilitatorStudiKasusSetup({ induksiId, onSaved } = {}) {
   const { data, currentUser, saveStudiKasusSchedule } = useApp();
   const activeSessions = useMemo(
     () => data.induksiList.filter((i) => i.status === 'open'),
@@ -18,7 +18,14 @@ export function FasilitatorStudiKasusSetup() {
   );
   const bank = data.studiKasusBank || [];
 
-  const [selectedInduksiId, setSelectedInduksiId] = useState(activeSessions[0]?.id || '');
+  const [selectedInduksiId, setSelectedInduksiId] = useState(
+    induksiId || activeSessions[0]?.id || ''
+  );
+  useEffect(() => {
+    if (induksiId && activeSessions.some((i) => i.id === induksiId)) {
+      setSelectedInduksiId(induksiId);
+    }
+  }, [induksiId, activeSessions]);
   const effectiveInduksiId = activeSessions.some((i) => i.id === selectedInduksiId)
     ? selectedInduksiId
     : activeSessions[0]?.id || '';
@@ -67,6 +74,7 @@ export function FasilitatorStudiKasusSetup() {
       paketId,
       durationMinutes: Math.max(1, Number(durationMinutes) || 30),
     });
+    if (onSaved) onSaved();
   };
 
   return (

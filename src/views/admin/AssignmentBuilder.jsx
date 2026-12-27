@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -16,6 +16,7 @@ import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Modal } from '../../components/ui/Modal.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
+import { toDatetimeLocal } from '../../utils/geo.js';
 
 const inputCls =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
@@ -93,6 +94,19 @@ export function AssignmentBuilder() {
     setSelectedId(asg.id);
     setDraft(JSON.parse(JSON.stringify(asg)));
   };
+
+  useEffect(() => {
+    if (selectedId) {
+      const latest = data.assignments.find((a) => a.id === selectedId);
+      if (latest) {
+        setDraft(JSON.parse(JSON.stringify(latest)));
+        return;
+      }
+    }
+    if (!draft && visibleAssignments.length > 0) {
+      loadAssignment(visibleAssignments[0]);
+    }
+  }, [data.assignments]);
 
   const handleCreateNew = (templateAsg = null) => {
     if (data.induksiList.length === 0) return;
@@ -241,6 +255,53 @@ export function AssignmentBuilder() {
         </Card>
       ) : null}
 
+      {/* Session Filter Buttons */}
+      {data.induksiList.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setFilterInduksiId('all');
+              if (data.assignments.length > 0) loadAssignment(data.assignments[0]);
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+              filterInduksiId === 'all'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-card'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-brand-300'
+            }`}
+          >
+            Semua Sesi ({data.assignments.length})
+          </button>
+          {data.induksiList.map((ind) => {
+            const count = data.assignments.filter((a) => a.induksiId === ind.id).length;
+            const activeSession = filterInduksiId === ind.id;
+            return (
+              <button
+                key={ind.id}
+                type="button"
+                onClick={() => {
+                  setFilterInduksiId(ind.id);
+                  const firstInSession = data.assignments.find((a) => a.induksiId === ind.id);
+                  if (firstInSession) {
+                    loadAssignment(firstInSession);
+                  } else {
+                    setSelectedId(null);
+                    setDraft(null);
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+                  activeSession
+                    ? 'bg-brand-700 text-white border-brand-700 shadow-card'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-brand-300'
+                }`}
+              >
+                {ind.code} ({count})
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {/* Horizontal Assignment Picker Pills */}
       {visibleAssignments.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -367,7 +428,7 @@ export function AssignmentBuilder() {
                   </label>
                   <input
                     type="datetime-local"
-                    value={draft.dueAt}
+                    value={toDatetimeLocal(draft.dueAt)}
                     onChange={(e) => setDraft({ ...draft, dueAt: e.target.value })}
                     className={inputCls}
                   />

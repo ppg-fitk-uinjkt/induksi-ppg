@@ -6,7 +6,7 @@ import { Modal } from './Modal.jsx';
 import { Button } from './Button.jsx';
 
 const inputBase =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 transition-all disabled:bg-slate-50 disabled:text-slate-500';
+  'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-950 placeholder:text-slate-500 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 transition-all disabled:bg-slate-50 disabled:text-slate-500';
 
 const ACRONYMS = new Set(['FITK', 'UIN', 'PPG', 'PAI', 'PBA', 'PBI', 'PGMI', 'PIAUD', 'S1', 'S2', 'S3', 'II', 'III', 'IV', 'PT', 'CV', 'NIP', 'NIM', 'NIK']);
 
@@ -118,18 +118,18 @@ export function DynamicFormRenderer({
             className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 space-y-2.5"
           >
             <div className="flex items-start justify-between gap-2">
-              <label className="text-sm font-semibold text-slate-900 leading-snug">
-                <span className="text-slate-400 mr-1.5 tabular-nums">{idx + 1}.</span>
+              <label className="text-base sm:text-lg font-extrabold text-slate-950 leading-snug">
+                <span className="text-slate-700 mr-1.5 tabular-nums">{idx + 1}.</span>
                 {field.label}
                 {field.required ? <span className="text-rose-600 ml-1">*</span> : null}
               </label>
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500 shrink-0">
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 shrink-0">
                 {field.type.replace('_', ' ')}
               </span>
             </div>
 
             {field.description ? (
-              <p className="text-xs text-slate-500 leading-relaxed">{field.description}</p>
+              <p className="text-sm font-medium text-slate-800 leading-relaxed">{field.description}</p>
             ) : null}
 
             {field.type === 'short_text' ? (
@@ -169,13 +169,8 @@ export function DynamicFormRenderer({
                   }}
                   className={`${inputBase} resize-y`}
                 />
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>
-                    {field.noEnter
-                      ? 'Mode 1 baris (tombol Enter dinonaktifkan agar rapi di Excel)'
-                      : 'Uraian teks'}
-                  </span>
-                  <span className="font-bold tabular-nums text-slate-700">
+                <div className="flex items-center justify-end text-xs text-slate-600">
+                  <span className="font-bold tabular-nums text-slate-800">
                     {(value || '').length}
                     {field.maxChars ? ` / ${field.maxChars}` : ''} karakter
                   </span>

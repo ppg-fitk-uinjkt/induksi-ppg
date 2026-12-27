@@ -14,7 +14,7 @@ import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Modal } from '../../components/ui/Modal.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
-import { formatDateTimeID } from '../../utils/geo.js';
+import { formatDateTimeID, toDatetimeLocal } from '../../utils/geo.js';
 
 const emptyForm = {
   code: '',
@@ -47,7 +47,12 @@ export function InduksiManager() {
   };
 
   const openEdit = (item) => {
-    setForm({ ...item });
+    setForm({
+      ...emptyForm,
+      ...item,
+      startAt: toDatetimeLocal(item.startAt) || emptyForm.startAt,
+      endAt: toDatetimeLocal(item.endAt) || emptyForm.endAt,
+    });
     setModalOpen(true);
   };
 

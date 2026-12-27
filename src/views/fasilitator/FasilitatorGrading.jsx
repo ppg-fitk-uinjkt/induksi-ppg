@@ -317,6 +317,42 @@ export function FasilitatorGrading({ induksiId }) {
         </div>
       </div>
 
+      {/* Info Settingan Terakhir Studi Kasus Dosen */}
+      {(() => {
+        const targetIndId =
+          filterInduksi !== 'all' ? filterInduksi : induksiId || myInduksiOptions[0]?.id;
+        const mySk = (data.studiKasusSchedules || []).find(
+          (s) => s.induksiId === targetIndId && s.facilitatorId === currentUser?.id
+        );
+        const myPaket = mySk
+          ? (data.studiKasusBank || []).find((b) => b.id === mySk.paketId)
+          : null;
+        if (!targetIndId) return null;
+        return (
+          <Card padding="p-3.5 sm:p-4" className="bg-brand-50/50 border-brand-200/80">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs">
+                <Timer className="w-4 h-4 text-brand-700 shrink-0 mt-0.5 sm:mt-0" />
+                {mySk && myPaket ? (
+                  <p className="text-slate-800">
+                    <span className="font-bold text-brand-900">Settingan Studi Kasus Aktif:</span>{' '}
+                    <span className="font-bold">{myPaket.code} [{myPaket.category}] — {myPaket.title}</span>{' '}
+                    • Durasi Timer: <strong className="text-brand-800">{mySk.durationMinutes ?? 30} Menit</strong>
+                  </p>
+                ) : (
+                  <p className="text-amber-800 font-semibold">
+                    Paket &amp; Timer Studi Kasus belum diatur/disetujui untuk sesi ini. Peserta belum dapat mengerjakan Studi Kasus sebelum Anda menyimpannya.
+                  </p>
+                )}
+              </div>
+              <Button size="sm" variant="secondary" icon={Timer} onClick={() => setSkModalOpen(true)}>
+                {mySk ? 'Ubah Pengaturan' : 'Atur Sekarang'}
+              </Button>
+            </div>
+          </Card>
+        );
+      })()}
+
       {/* Filter Bar */}
       <Card padding="p-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -753,7 +789,10 @@ export function FasilitatorGrading({ induksiId }) {
         title="Pengaturan Paket & Timer Studi Kasus"
         size="2xl"
       >
-        <FasilitatorStudiKasusSetup />
+        <FasilitatorStudiKasusSetup
+          induksiId={filterInduksi !== 'all' ? filterInduksi : induksiId}
+          onSaved={() => setSkModalOpen(false)}
+        />
       </Modal>
 
       {/* Modal Pop-Up Preview Dokumen */}

@@ -103,6 +103,15 @@ export function formatShortDate(iso) {
   });
 }
 
+export function toDatetimeLocal(iso) {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(iso))) return String(iso);
+  const d = parseWibDate(iso);
+  if (!d) return '';
+  const wib = new Date(d.getTime() + 7 * 3600000);
+  return wib.toISOString().slice(0, 16);
+}
+
 export function formatFileSize(bytes) {
   if (!bytes && bytes !== 0) return '-';
   if (bytes < 1024) return `${bytes} B`;
