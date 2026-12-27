@@ -361,13 +361,22 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt
   if (!found) return false;
   const el = found.getElement();
   const parent = el.getParent();
-  const idx = parent.getType() === DocumentApp.ElementType.PARAGRAPH ? body.getChildIndex(parent) : -1;
+  const isPara = parent.getType() === DocumentApp.ElementType.PARAGRAPH;
+  const origAlign = isPara ? parent.asParagraph().getAlignment() : null;
+  const idx = isPara ? body.getChildIndex(parent) : -1;
   el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
   const tableData = [headers].concat(rows && rows.length > 0 ? rows : [headers.map(function () { return '-'; })]);
   const table = idx >= 0 ? body.insertTable(idx + 1, tableData) : body.appendTable(tableData);
   const centerSet = {};
   (centerCols || []).forEach(function (ci) { centerSet[ci] = true; });
   try {
+    if (origAlign) {
+      try {
+        const attrs = {};
+        attrs[DocumentApp.Attribute.HORIZONTAL_ALIGNMENT] = origAlign;
+        table.setAttributes(attrs);
+      } catch (err) {}
+    }
     table.setBorderWidth(0.5);
     table.setBorderColor('#94a3b8');
     if (Array.isArray(colWidthsPt)) {
@@ -521,42 +530,46 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     'dokumentasi': true,
   };
 
-  Object.keys(replacements || {}).forEach(function (key) {
-    if (reservedVisualTags[String(key || '').trim().toLowerCase()]) return;
-    const val =
-      replacements[key] === undefined || replacements[key] === null ? '-' : String(replacements[key]);
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = '\\{\\{\\s*' + escapedKey + '\\s*\\}\\}';
-    sections.forEach(function (sec) {
-      sec.replaceText(pattern, val);
-    });
-  });
-
-  // Aktifkan hyperlink pada seluruh URL yang terisi di dokumen
-  sections.forEach(function (sec) {
-    try { linkifyUrlsInSection_(sec); } catch (e) {}
-  });
-
-  // Sisipkan gambar Dokumentasi full lebar halaman (proporsi asli)
   const opts = extraOpts || {};
-  if (Array.isArray(opts.documentation_images) && opts.documentation_images.length > 0) {
-    opts.documentation_images.forEach(function (docImg) {
-      try {
-        if (!docImg || !docImg.dataUrl || String(docImg.dataUrl).indexOf('base64,') < 0) return;
-        const mimeMatch = String(docImg.dataUrl).match(/^data:([^;]+);base64,/);
-        const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-        const b64 = String(docImg.dataUrl).split('base64,')[1];
-        const imgBlob = Utilities.newBlob(Utilities.base64Decode(b64), mime, docImg.name || 'dokumentasi.png');
-        const tagPattern = docImg.tagKey
-          ? '\\{\\{\\s*' + String(docImg.tagKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\}\\}'
-          : '\\{\\{\\s*Dokumentasi\\s*\\}\\}';
-        insertImageAtPlaceholder_(body, tagPattern, imgBlob, 600, null, { keepAspect: true, align: 'center' });
-      } catch (e) {}
+  const isSigOnly = Boolean(opts.signature_only);
+
+  if (!isSigOnly) {
+    Object.keys(replacements || {}).forEach(function (key) {
+      if (reservedVisualTags[String(key || '').trim().toLowerCase()]) return;
+      const val =
+        replacements[key] === undefined || replacements[key] === null ? '-' : String(replacements[key]);
+      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = '\\{\\{\\s*' + escapedKey + '\\s*\\}\\}';
+      sections.forEach(function (sec) {
+        sec.replaceText(pattern, val);
+      });
     });
-  } else {
+
+    // Aktifkan hyperlink pada seluruh URL yang terisi di dokumen
     sections.forEach(function (sec) {
-      try { sec.replaceText('\\{\\{\\s*Dokumentasi\\s*\\}\\}', '-'); } catch (e) {}
+      try { linkifyUrlsInSection_(sec); } catch (e) {}
     });
+
+    // Sisipkan gambar Dokumentasi full lebar halaman (proporsi asli)
+    if (Array.isArray(opts.documentation_images) && opts.documentation_images.length > 0) {
+      opts.documentation_images.forEach(function (docImg) {
+        try {
+          if (!docImg || !docImg.dataUrl || String(docImg.dataUrl).indexOf('base64,') < 0) return;
+          const mimeMatch = String(docImg.dataUrl).match(/^data:([^;]+);base64,/);
+          const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+          const b64 = String(docImg.dataUrl).split('base64,')[1];
+          const imgBlob = Utilities.newBlob(Utilities.base64Decode(b64), mime, docImg.name || 'dokumentasi.png');
+          const tagPattern = docImg.tagKey
+            ? '\\{\\{\\s*' + String(docImg.tagKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\}\\}'
+            : '\\{\\{\\s*Dokumentasi\\s*\\}\\}';
+          insertImageAtPlaceholder_(body, tagPattern, imgBlob, 600, null, { keepAspect: true, align: 'center' });
+        } catch (e) {}
+      });
+    } else {
+      sections.forEach(function (sec) {
+        try { sec.replaceText('\\{\\{\\s*Dokumentasi\\s*\\}\\}', '-'); } catch (e) {}
+      });
+    }
   }
 
   // Sisipkan gambar Tanda Tangan sesuai ukuran custom (Behind Text agar tidak menggeser teks)
@@ -581,56 +594,58 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     } catch (e) {}
   }
 
-  // Sisipkan QR Code hanya jika ada {{QR Code}} di dokumen
-  if (opts.verification_url && body.findText('\\{\\{\\s*QR Code\\s*\\}\\}')) {
-    try {
-      const qrRes = UrlFetchApp.fetch(
-        'https://quickchart.io/qr?size=140&text=' + encodeURIComponent(opts.verification_url),
-        { muteHttpExceptions: true }
-      );
-      if (qrRes.getResponseCode() === 200) {
-        insertImageAtPlaceholder_(body, '\\{\\{\\s*QR Code\\s*\\}\\}', qrRes.getBlob(), 90, 90);
-      }
-    } catch (e) {}
-  }
+  if (!isSigOnly) {
+    // Sisipkan QR Code hanya jika ada {{QR Code}} di dokumen
+    if (opts.verification_url && body.findText('\\{\\{\\s*QR Code\\s*\\}\\}')) {
+      try {
+        const qrRes = UrlFetchApp.fetch(
+          'https://quickchart.io/qr?size=140&text=' + encodeURIComponent(opts.verification_url),
+          { muteHttpExceptions: true }
+        );
+        if (qrRes.getResponseCode() === 200) {
+          insertImageAtPlaceholder_(body, '\\{\\{\\s*QR Code\\s*\\}\\}', qrRes.getBlob(), 90, 90);
+        }
+      } catch (e) {}
+    }
 
-  // Sisipkan Tabel {{Data Presensi}} jika disediakan (kolom press, hanya Nama yang wrap)
-  if (Array.isArray(opts.peserta_rows)) {
-    try {
-      const pRows = opts.peserta_rows.map(function (r, idx) {
-        return [String(idx + 1), String(r.accountNo || '-'), String(r.nim || r.accountNo || '-'), String(r.fullName || '-'), String(r.status || '-')];
-      });
-      insertTableAtPlaceholder_(
-        body,
-        '\\{\\{\\s*Data Presensi\\s*\\}\\}',
-        ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Keterangan'],
-        pRows,
-        [22, 86, 66, 196, 80],
-        [0],
-        8.5
-      );
-    } catch (e) {}
-  }
+    // Sisipkan Tabel {{Data Presensi}} jika disediakan (kolom press, hanya Nama yang wrap)
+    if (Array.isArray(opts.peserta_rows)) {
+      try {
+        const pRows = opts.peserta_rows.map(function (r, idx) {
+          return [String(idx + 1), String(r.accountNo || '-'), String(r.nim || r.accountNo || '-'), String(r.fullName || '-'), String(r.status || '-')];
+        });
+        insertTableAtPlaceholder_(
+          body,
+          '\\{\\{\\s*Data Presensi\\s*\\}\\}',
+          ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Keterangan'],
+          pRows,
+          [22, 86, 66, 196, 80],
+          [0],
+          8.5
+        );
+      } catch (e) {}
+    }
 
-  // Sisipkan Tabel {{Data Tugas}} / {{Rekapitulasi Nilai}} jika disediakan (kolom press)
-  if (Array.isArray(opts.task_rows)) {
-    try {
-      const tRows = opts.task_rows.map(function (r, idx) {
-        return [
-          String(idx + 1),
-          String(r.accountNo || '-'),
-          String(r.nim || r.accountNo || '-'),
-          String(r.fullName || '-'),
-          String(r.bidangStudi || '-'),
-          String(r.statusLabel || '-'),
-          String(r.finalScore !== null && r.finalScore !== undefined ? r.finalScore : '-'),
-        ];
-      });
-      const headers = ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Bidang Studi', 'Status', 'Nilai Akhir'];
-      const taskWidths = [20, 72, 56, 116, 74, 86, 42];
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
-      insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
-    } catch (e) {}
+    // Sisipkan Tabel {{Data Tugas}} / {{Rekapitulasi Nilai}} jika disediakan (kolom press)
+    if (Array.isArray(opts.task_rows)) {
+      try {
+        const tRows = opts.task_rows.map(function (r, idx) {
+          return [
+            String(idx + 1),
+            String(r.accountNo || '-'),
+            String(r.nim || r.accountNo || '-'),
+            String(r.fullName || '-'),
+            String(r.bidangStudi || '-'),
+            String(r.statusLabel || '-'),
+            String(r.finalScore !== null && r.finalScore !== undefined ? r.finalScore : '-'),
+          ];
+        });
+        const headers = ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Bidang Studi', 'Status', 'Nilai Akhir'];
+        const taskWidths = [20, 72, 56, 114, 72, 96, 40];
+        insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
+        insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
+      } catch (e) {}
+    }
   }
 
   doc.saveAndClose();
@@ -1560,6 +1575,7 @@ function doPost(e) {
             sig_width_px: payload.sig_width_px || 160,
             sig_height_px: payload.sig_height_px || 72,
             behind_text: payload.behind_text !== false,
+            signature_only: Boolean(payload.signature_only),
             sig_align: payload.sig_align || 'center',
             sig_offset_x: payload.sig_offset_x || 0,
             sig_offset_y: payload.sig_offset_y || 0,

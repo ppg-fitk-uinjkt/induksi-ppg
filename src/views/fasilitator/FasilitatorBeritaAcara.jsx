@@ -334,7 +334,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     signatureConfig: sigConfig,
   };
 
-  const handleGeneratePdfPreview = async () => {
+  const handleGeneratePdfPreview = async (signatureOnly = false) => {
     if (!effectiveTemplate?.sourceDocId || !getGasUrl()) return;
     setPdfGenerating(true);
     try {
@@ -386,32 +386,35 @@ export function FasilitatorBeritaAcara({ induksiId }) {
           }`
         : `${origin}/?verify=`;
 
-      const documentationImages = (manualFiles || [])
-        .filter((file) => file?.dataUrl && String(file.dataUrl).startsWith('data:image/'))
-        .map((file) => {
-          const matchedField = orderedManualFields.find((f) => f.id === file.fieldId);
-          return {
-            tagKey: matchedField?.tagKey || 'Dokumentasi',
-            name: file.name || 'dokumentasi.png',
-            dataUrl: file.dataUrl,
-          };
-        });
+      const documentationImages = signatureOnly
+        ? []
+        : (manualFiles || [])
+            .filter((file) => file?.dataUrl && String(file.dataUrl).startsWith('data:image/'))
+            .map((file) => {
+              const matchedField = orderedManualFields.find((f) => f.id === file.fieldId);
+              return {
+                tagKey: matchedField?.tagKey || 'Dokumentasi',
+                name: file.name || 'dokumentasi.png',
+                dataUrl: file.dataUrl,
+              };
+            });
 
       const res = await callGasApi('ba.generateFromTemplate', {
         template_doc_id: effectiveTemplate.sourceDocId,
         ba_folder_id: sessionObj?.baFolderId || '',
         output_name: `Preview_BA_${sessionObj?.code || 'Induksi'}_${Date.now()}`,
-        replacements: previewValueMap,
+        replacements: signatureOnly ? {} : previewValueMap,
         signature_base64: signatureData || '',
         sig_width_px: sigConfig.widthPx || 160,
         sig_height_px: sigConfig.heightPx || 72,
         behind_text: Boolean(sigConfig.behindText),
+        signature_only: signatureOnly,
         sig_align: sigConfig.align || 'center',
         sig_offset_x: sigConfig.offsetX || 0,
         sig_offset_y: sigConfig.offsetY || 0,
         verification_url: `${baseVerify}${encodeURIComponent(liveMirrorBA.docNumber || '')}`,
-        peserta_rows: liveMirrorBA.autoSnapshot?.pesertaRows || [],
-        task_rows: liveMirrorBA.autoSnapshot?.taskRows || [],
+        peserta_rows: signatureOnly ? null : liveMirrorBA.autoSnapshot?.pesertaRows || [],
+        task_rows: signatureOnly ? null : liveMirrorBA.autoSnapshot?.taskRows || [],
         documentation_images: documentationImages,
       });
       if (res?.ok && res?.data?.preview_url) {
@@ -430,8 +433,11 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     if (baStep === 1 && pdfPreviewUrl) {
       setPdfPreviewUrl('');
     }
-    if ((baStep === 2 || baStep === 3 || baStep === 4) && effectiveTemplate?.sourceDocId && getGasUrl()) {
-      handleGeneratePdfPreview();
+    if (baStep === 2 && effectiveTemplate?.sourceDocId && getGasUrl()) {
+      handleGeneratePdfPreview(true);
+    }
+    if (baStep === 3 && effectiveTemplate?.sourceDocId && getGasUrl()) {
+      handleGeneratePdfPreview(false);
     }
   }, [baStep]);
 
@@ -582,9 +588,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
           <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 1, label: '1. Isi Form Pelaksanaan' },
-              { id: 2, label: '2. Preview Dokumen' },
-              { id: 3, label: '3. Tanda Tangan' },
-              { id: 4, label: '4. Preview Akhir & Kirim' },
+              { id: 2, label: '2. Tanda Tangan & Posisi' },
+              { id: 3, label: '3. Preview Lengkap & Kirim' },
             ].map((st) => (
               <button
                 key={st.id}
@@ -655,7 +660,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
 
               <div className="flex justify-end">
                 <Button icon={Eye} onClick={() => setBaStep(2)}>
-                  Lanjut ke Preview →
+                  Lanjut ke Tanda Tangan →
                 </Button>
               </div>
             </div>
@@ -673,42 +678,13 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                       variant="secondary"
                       icon={Eye}
                       disabled={pdfGenerating}
-                      onClick={handleGeneratePdfPreview}
+                      onClick={() => handleGeneratePdfPreview(true)}
                     >
-                      {pdfGenerating ? 'Menyusun Preview Terisi...' : 'Refresh Preview PDF'}
+                      {pdfGenerating ? 'Memasang TTD...' : 'Terapkan Posisi TTD'}
                     </Button>
                   ) : null}
-                  <Button onClick={() => setBaStep(3)}>Lanjut ke Tanda Tangan →</Button>
-                </div>
-              </div>
-              <BeritaAcaraDocument
-                template={effectiveTemplate}
-                beritaAcara={liveMirrorBA}
-                pdfPreviewUrl={pdfPreviewUrl}
-                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-              />
-            </div>
-          ) : null}
-
-          {baStep === 3 ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(2)}>
-                  Kembali ke Preview
-                </Button>
-                <div className="flex items-center gap-2">
-                  {effectiveTemplate?.sourceDocId && getGasUrl() ? (
-                    <Button
-                      variant="secondary"
-                      icon={Eye}
-                      disabled={pdfGenerating}
-                      onClick={handleGeneratePdfPreview}
-                    >
-                      {pdfGenerating ? 'Memasang TTD ke PDF...' : 'Terapkan TTD ke Preview'}
-                    </Button>
-                  ) : null}
-                  <Button icon={Eye} onClick={() => setBaStep(4)}>
-                    Preview Akhir (Dengan TTD) →
+                  <Button icon={Eye} onClick={() => setBaStep(3)}>
+                    Lanjut ke Preview Lengkap &amp; Kirim →
                   </Button>
                 </div>
               </div>
@@ -850,10 +826,10 @@ export function FasilitatorBeritaAcara({ induksiId }) {
             </div>
           ) : null}
 
-          {baStep === 4 ? (
+          {baStep === 3 ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(3)}>
+                <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(2)}>
                   Ubah Tanda Tangan
                 </Button>
                 <div className="flex flex-wrap items-center gap-2">
@@ -862,9 +838,9 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                       variant="secondary"
                       icon={Eye}
                       disabled={pdfGenerating}
-                      onClick={handleGeneratePdfPreview}
+                      onClick={() => handleGeneratePdfPreview(false)}
                     >
-                      {pdfGenerating ? 'Menyusun PDF Asli...' : 'Refresh Preview PDF Asli'}
+                      {pdfGenerating ? 'Menyusun PDF Lengkap...' : 'Refresh Preview PDF Lengkap'}
                     </Button>
                   ) : null}
                   <Button variant="secondary" icon={Printer} onClick={() => window.print()}>
