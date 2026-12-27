@@ -287,8 +287,317 @@ function jsonResponse_(ok, message, data) {
   ).setMimeType(ContentService.MimeType.JSON);
 }
 
+// --- GENERIC FAST BATCH SHEET HELPERS ---
+
+function readSheetObjects_(sheetName) {
+  const ss = getSpreadsheet_();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  const out = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    if (row.join('').trim() === '') continue;
+    const obj = {};
+    for (let c = 0; c < headers.length; c++) {
+      if (headers[c]) obj[headers[c]] = row[c];
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+function upsertSheetRow_(sheetName, keyCol, recordObj) {
+  const ss = getSpreadsheet_();
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    updateSheets();
+    sheet = ss.getSheetByName(sheetName);
+  }
+  const lastCol = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  const keyIdx = headers.indexOf(keyCol);
+  const keyVal = String(recordObj[keyCol] || '').trim();
+
+  const rowValues = headers.map(function (h) {
+    return recordObj[h] !== undefined && recordObj[h] !== null ? recordObj[h] : '';
+  });
+
+  if (keyIdx >= 0 && keyVal && sheet.getLastRow() >= 2) {
+    const allIds = sheet.getRange(2, keyIdx + 1, sheet.getLastRow() - 1, 1).getValues();
+    for (let i = 0; i < allIds.length; i++) {
+      if (String(allIds[i][0] || '').trim() === keyVal) {
+        sheet.getRange(i + 2, 1, 1, headers.length).setValues([rowValues]);
+        return true;
+      }
+    }
+  }
+  sheet.appendRow(rowValues);
+  return true;
+}
+
+function deleteSheetRowsByCol_(sheetName, colName, matchValue) {
+  const ss = getSpreadsheet_();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  const colIdx = headers.indexOf(colName);
+  if (colIdx < 0) return 0;
+  const vals = sheet.getRange(2, colIdx + 1, sheet.getLastRow() - 1, 1).getValues();
+  let deleted = 0;
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][0] || '').trim() === String(matchValue || '').trim()) {
+      sheet.deleteRow(i + 2);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
+function upsertUsersBatch_(usersArray) {
+  const list = usersArray || [];
+  list.forEach(function (u) {
+    const passRaw = String(u.nik || u.password || u.accountNo || '').trim();
+    const nikLast4 = passRaw.length >= 4 ? passRaw.slice(-4) : passRaw;
+    const rowObj = {
+      id: u.id,
+      account_no: u.accountNo,
+      nim: u.nim || u.accountNo,
+      password_hash: u.password_hash || (passRaw ? sha256Hex_(passRaw) : ''),
+      nik_last4: nikLast4,
+      full_name: u.fullName,
+      role: u.role,
+      email: u.email || '',
+      prodi: u.prodi || '',
+      kelas: u.kelas || '',
+      nama_wali_kelas: u.namaWaliKelas || '',
+      nomor_wali_kelas: u.nomorWaliKelas || '',
+      source: u.source || 'manual',
+      is_active: u.isActive !== false,
+      created_at: u.createdAt || nowWibIso_(),
+    };
+    upsertSheetRow_('Users', 'id', rowObj);
+  });
+  return { count: list.length };
+}
+
+function pullAllDatabase_() {
+  const safeParse = function (str, fallback) {
+    try {
+      return str ? JSON.parse(str) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  };
+
+  const users = readSheetObjects_('Users').map(function (r) {
+    return {
+      id: r.id,
+      accountNo: String(r.account_no || ''),
+      nim: String(r.nim || r.account_no || ''),
+      nik: r.nik_last4 ? '••••' + String(r.nik_last4) : '',
+      fullName: String(r.full_name || ''),
+      role: String(r.role || 'peserta'),
+      email: String(r.email || ''),
+      prodi: String(r.prodi || ''),
+      kelas: String(r.kelas || ''),
+      namaWaliKelas: String(r.nama_wali_kelas || ''),
+      nomorWaliKelas: String(r.nomor_wali_kelas || ''),
+      source: String(r.source || 'sheet'),
+      isActive: r.is_active !== false && String(r.is_active).toUpperCase() !== 'FALSE',
+      createdAt: r.created_at || '',
+    };
+  });
+
+  const induksiList = readSheetObjects_('Induksi').map(function (r) {
+    return {
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      description: r.description,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      locationName: r.location_name,
+      lat: Number(r.lat || -6.3065),
+      lng: Number(r.lng || 106.7538),
+      radiusM: Number(r.radius_m || 250),
+      attendanceMode: r.attendance_mode || 'gps',
+      baReporterScheme: r.ba_reporter_scheme || 'inherit',
+      taskFolderUrl: r.task_folder_url || '',
+      recordingFolderUrl: r.recording_folder_url || '',
+      status: r.status || 'open',
+    };
+  });
+
+  const plottingRaw = readSheetObjects_('Plotting');
+  const ketuaKelasByInduksi = {};
+  const plotting = plottingRaw.map(function (r) {
+    if (r.is_ketua_kelas === true || String(r.is_ketua_kelas).toUpperCase() === 'TRUE') {
+      ketuaKelasByInduksi[r.induksi_id] = r.participant_id;
+    }
+    return {
+      id: r.id,
+      induksiId: r.induksi_id,
+      facilitatorId: r.facilitator_id,
+      participantId: r.participant_id,
+    };
+  });
+
+  const attendance = readSheetObjects_('Attendance').map(function (r) {
+    return {
+      id: r.id,
+      induksiId: r.induksi_id,
+      participantId: r.participant_id,
+      mode: r.mode,
+      status: r.status,
+      recordedBy: r.recorded_by,
+      lat: r.lat !== '' ? Number(r.lat) : undefined,
+      lng: r.lng !== '' ? Number(r.lng) : undefined,
+      accuracyM: r.accuracy_m !== '' ? Number(r.accuracy_m) : undefined,
+      distanceM: r.distance_m !== '' ? Number(r.distance_m) : undefined,
+      isWithinRadius: r.is_within_radius === true || String(r.is_within_radius).toUpperCase() === 'TRUE',
+      note: r.note || '',
+      recordedAt: r.recorded_at,
+    };
+  });
+
+  const assignments = readSheetObjects_('Assignments').map(function (r) {
+    return {
+      id: r.id,
+      induksiId: r.induksi_id,
+      code: r.code,
+      title: r.title,
+      description: r.description,
+      dueAt: r.due_at,
+      maxScore: Number(r.max_score || 100),
+      maxEdits: r.max_edits !== '' ? Number(r.max_edits) : 1,
+      allowRevision: r.allow_revision !== false,
+      status: r.status || 'published',
+      fields: safeParse(r.fields_json, []),
+    };
+  });
+
+  const submissions = readSheetObjects_('Submissions').map(function (r) {
+    return {
+      id: r.id,
+      assignmentId: r.assignment_id,
+      induksiId: r.induksi_id,
+      participantId: r.participant_id,
+      answers: safeParse(r.answers_json, {}),
+      files: safeParse(r.files_json, []),
+      status: r.status || 'submitted',
+      score: r.score !== '' && r.score !== null ? Number(r.score) : null,
+      feedback: r.feedback || '',
+      gradingHistory: safeParse(r.grading_history_json, []),
+      editCount: Number(r.edit_count || 0),
+      gradedBy: r.graded_by || null,
+      gradedAt: r.graded_at || null,
+      submittedAt: r.submitted_at || null,
+    };
+  });
+
+  const studiKasusBank = readSheetObjects_('StudiKasusBank').map(function (r) {
+    return {
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      category: r.category,
+      caseText: r.case_text,
+      minChars: Number(r.min_chars || 150),
+      maxChars: Number(r.max_chars || 1500),
+      createdAt: r.created_at,
+    };
+  });
+
+  const studiKasusSchedules = readSheetObjects_('StudiKasusSchedule').map(function (r) {
+    return {
+      id: r.id,
+      induksiId: r.induksi_id,
+      facilitatorId: r.facilitator_id,
+      paketId: r.paket_id,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      updatedAt: r.updated_at,
+    };
+  });
+
+  const beritaAcara = readSheetObjects_('BeritaAcara').map(function (r) {
+    return {
+      id: r.id,
+      templateId: r.template_id,
+      induksiId: r.induksi_id,
+      facilitatorId: r.facilitator_id || null,
+      docNumber: r.doc_number,
+      autoSnapshot: safeParse(r.autofill_snapshot_json, {}),
+      manualValues: safeParse(r.manual_fields_json, {}),
+      status: r.status || 'published',
+      signedAt: r.signed_at,
+    };
+  });
+
+  return {
+    users: users,
+    induksiList: induksiList,
+    plotting: plotting,
+    ketuaKelasByInduksi: ketuaKelasByInduksi,
+    attendance: attendance,
+    assignments: assignments,
+    submissions: submissions,
+    studiKasusBank: studiKasusBank,
+    studiKasusSchedules: studiKasusSchedules,
+    beritaAcara: beritaAcara,
+  };
+}
+
 function doGet() {
   return jsonResponse_(true, 'Web Induksi PPG API aktif (WIB)', { version: '2.0.0' });
+}
+
+/**
+ * Mengirim notifikasi email resmi Berita Acara ke Fasilitator yang bersangkutan.
+ */
+function sendBaEmailNotification_(payload) {
+  const to = String(payload.recipient_email || '').trim();
+  if (!to) {
+    return { sent: false, reason: 'Email fasilitator kosong' };
+  }
+  const subject =
+    payload.subject ||
+    '[Web Induksi] Berita Acara Terbit — ' + (payload.induksi_code || '') + ' (' + (payload.doc_number || '') + ')';
+
+  const htmlBody =
+    '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a;">' +
+    '<p>Yth. <b>' + (payload.recipient_name || 'Fasilitator') + '</b>,</p>' +
+    '<p>Berita Acara pelaksanaan kegiatan induksi berikut telah diterbitkan dan diarsipkan:</p>' +
+    '<table style="border-collapse:collapse;margin:12px 0;">' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Nomor Surat</td><td><b>' + (payload.doc_number || '-') + '</b></td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Kegiatan</td><td>' + (payload.induksi_code || '') + ' — ' + (payload.induksi_title || '') + '</td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Jadwal</td><td>' + (payload.hari_tanggal || '-') + '</td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Bidang Studi</td><td>' + (payload.bidang_studi || '-') + '</td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Kehadiran</td><td>' + (payload.hadir || 0) + ' / ' + (payload.total_peserta || 0) + ' peserta</td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Link Folder Tugas</td><td>' + (payload.task_folder_url || '-') + '</td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#475569;">Link Rekaman</td><td>' + (payload.recording_folder_url || '-') + '</td></tr>' +
+    '</table>' +
+    (payload.verification_url
+      ? '<p>Verifikasi Keabsahan Dokumen: <a href="' + payload.verification_url + '">' + payload.verification_url + '</a></p>'
+      : '') +
+    '<p style="font-size:12px;color:#64748b;">Dikirim otomatis oleh Web Induksi PPG FITK UIN Jakarta (WIB).</p>' +
+    '</div>';
+
+  MailApp.sendEmail({
+    to: to,
+    subject: subject,
+    htmlBody: htmlBody,
+  });
+
+  return { sent: true, recipient: to, sent_at: nowWibIso_() };
 }
 
 function doPost(e) {
@@ -306,6 +615,32 @@ function doPost(e) {
       case 'schema.update': {
         const report = updateSheets();
         return jsonResponse_(true, 'Struktur sheet diperbarui aman (menggeser kolom jika perlu)', report);
+      }
+      case 'db.pullAll': {
+        const snapshot = pullAllDatabase_();
+        return jsonResponse_(true, 'Database berhasil disinkronkan dari Google Sheets', snapshot);
+      }
+      case 'users.upsertBatch': {
+        const res = upsertUsersBatch_(payload.users || []);
+        return jsonResponse_(true, 'Data user disimpan ke sheet Users', res);
+      }
+      case 'users.delete': {
+        const delU = deleteSheetRowsByCol_('Users', 'id', payload.id);
+        deleteSheetRowsByCol_('Plotting', 'participant_id', payload.id);
+        deleteSheetRowsByCol_('Plotting', 'facilitator_id', payload.id);
+        return jsonResponse_(true, 'User dihapus dari Google Sheets', { deleted: delU });
+      }
+      case 'entity.upsert': {
+        upsertSheetRow_(payload.sheet, payload.keyCol || 'id', payload.record || {});
+        return jsonResponse_(true, 'Data disimpan ke sheet ' + payload.sheet);
+      }
+      case 'entity.delete': {
+        const cnt = deleteSheetRowsByCol_(payload.sheet, payload.keyCol || 'id', payload.keyVal);
+        return jsonResponse_(true, 'Data dihapus dari sheet ' + payload.sheet, { deleted: cnt });
+      }
+      case 'ba.sendEmailNotification': {
+        const mailRes = sendBaEmailNotification_(payload);
+        return jsonResponse_(true, 'Notifikasi email Berita Acara diproses', mailRes);
       }
       case 'ba.generateFromTemplate': {
         const out = generateBaFromGoogleDoc_(

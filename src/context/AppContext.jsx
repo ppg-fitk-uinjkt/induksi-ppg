@@ -46,7 +46,73 @@ export function AppProvider({ children }) {
   const [data, setData] = useState(loadInitialState);
   const [currentUserId, setCurrentUserId] = useState(loadInitialUserId);
   const [inspectAdminId, setInspectAdminId] = useState(null);
+  const [syncingDb, setSyncingDb] = useState(false);
   const [toasts, setToasts] = useState([]);
+
+  // Helper fire-and-forget ke Google Apps Script jika VITE_GAS_WEBAPP_URL dikonfigurasi
+  const pushToGas = useCallback((action, payload) => {
+    if (!getGasUrl()) return;
+    callGasApi(action, payload).catch(() => {
+      // Tetap jaga UI responsif; error jaringan bisa dilihat saat Sinkron Database
+    });
+  }, []);
+
+  const syncFromDatabase = useCallback(
+    async (silent = false) => {
+      if (!getGasUrl()) return false;
+      setSyncingDb(true);
+      try {
+        const res = await callGasApi('db.pullAll', {});
+        if (res?.ok && res?.data) {
+          setData((prev) => {
+            // Pertahankan sesi admin yang login via Script Properties (bukan dari sheet Users)
+            const currentAdmin = prev.users.find(
+              (u) => u.id === currentUserId && u.role === 'admin'
+            );
+            const remoteUsers = Array.isArray(res.data.users) ? res.data.users : [];
+            const mergedUsers =
+              currentAdmin && !remoteUsers.some((u) => u.id === currentAdmin.id)
+                ? [currentAdmin, ...remoteUsers]
+                : remoteUsers;
+
+            return {
+              ...prev,
+              users: mergedUsers,
+              induksiList: res.data.induksiList || [],
+              plotting: res.data.plotting || [],
+              ketuaKelasByInduksi: res.data.ketuaKelasByInduksi || {},
+              attendance: res.data.attendance || [],
+              assignments: res.data.assignments || [],
+              submissions: res.data.submissions || [],
+              studiKasusBank: res.data.studiKasusBank || [],
+              studiKasusSchedules: res.data.studiKasusSchedules || [],
+              beritaAcara: res.data.beritaAcara || [],
+            };
+          });
+          if (!silent) {
+            pushToast('Data berhasil disinkronkan dari Google Sheets.', 'success');
+          }
+          return true;
+        }
+        return false;
+      } catch (err) {
+        if (!silent) {
+          pushToast(`Gagal sinkron Google Sheets: ${err.message}`, 'warning');
+        }
+        return false;
+      } finally {
+        setSyncingDb(false);
+      }
+    },
+    [currentUserId, pushToast]
+  );
+
+  // Tarik data terbaru dari Google Sheets otomatis saat halaman dibuka
+  useEffect(() => {
+    if (getGasUrl() && currentUserId) {
+      syncFromDatabase(true);
+    }
+  }, [currentUserId]);
 
   useEffect(() => {
     try {
@@ -217,164 +283,175 @@ export function AppProvider({ children }) {
   const saveUserAccount = useCallback(
     (userPayload) => {
       const normalizedNo = userPayload.accountNo.trim().toUpperCase();
-      let duplicate = false;
-      setData((prev) => {
-        const conflict = prev.users.some(
-          (u) => u.accountNo.toUpperCase() === normalizedNo && u.id !== userPayload.id
-        );
-        if (conflict) {
-          duplicate = true;
-          return prev;
-        }
-        const exists = prev.users.some((u) => u.id === userPayload.id);
-        const nextUsers = exists
-          ? prev.users.map((u) =>
-              u.id === userPayload.id ? { ...u, ...userPayload, accountNo: normalizedNo } : u
-            )
-          : [
-              ...prev.users,
-              {
-                ...userPayload,
-                id: userPayload.id || `${userPayload.role === 'fasilitator' ? 'fas' : 'pes'}-${Date.now()}`,
-                accountNo: normalizedNo,
-                isActive: userPayload.isActive !== false,
-                source: userPayload.source || 'manual',
-                createdAt: new Date().toISOString(),
-              },
-            ];
-        return { ...prev, users: nextUsers };
-      });
-      if (duplicate) {
+      const conflict = data.users.some(
+        (u) => u.accountNo.toUpperCase() === normalizedNo && u.id !== userPayload.id
+      );
+      if (conflict) {
         pushToast(`Nomor Akun "${normalizedNo}" sudah digunakan.`, 'warning');
         return false;
       }
+      const existing = data.users.find((u) => u.id === userPayload.id);
+      const savedUser = existing
+        ? { ...existing, ...userPayload, accountNo: normalizedNo }
+        : {
+            ...userPayload,
+            id: userPayload.id || `${userPayload.role === 'fasilitator' ? 'fas' : 'pes'}-${Date.now()}`,
+            accountNo: normalizedNo,
+            isActive: userPayload.isActive !== false,
+            source: userPayload.source || 'manual',
+            createdAt: nowWibIso(),
+          };
+      setData((prev) => ({
+        ...prev,
+        users: existing
+          ? prev.users.map((u) => (u.id === savedUser.id ? savedUser : u))
+          : [...prev.users, savedUser],
+      }));
+      pushToGas('users.upsertBatch', { users: [savedUser] });
       pushToast(`Akun "${userPayload.fullName}" berhasil disimpan.`, 'success');
       return true;
     },
-    [pushToast]
+    [data.users, pushToast, pushToGas]
   );
 
   const toggleUserActive = useCallback(
     (userId) => {
-      const now = nowWibIso();
-    setData((prev) => ({
+      const target = data.users.find((u) => u.id === userId);
+      const updatedUser = target ? { ...target, isActive: target.isActive === false } : null;
+      setData((prev) => ({
         ...prev,
         users: prev.users.map((u) => (u.id === userId ? { ...u, isActive: u.isActive === false } : u)),
       }));
+      if (updatedUser) {
+        pushToGas('users.upsertBatch', { users: [updatedUser] });
+      }
       pushToast('Status akun berhasil diperbarui.', 'info');
     },
-    [pushToast]
+    [data.users, pushToast, pushToGas]
   );
 
   const deleteUserAccount = useCallback(
     (userId) => {
-      const now = nowWibIso();
-    setData((prev) => ({
+      setData((prev) => ({
         ...prev,
         users: prev.users.filter((u) => u.id !== userId),
         plotting: prev.plotting.filter((p) => p.facilitatorId !== userId && p.participantId !== userId),
         attendance: prev.attendance.filter((a) => a.participantId !== userId),
         submissions: prev.submissions.filter((s) => s.participantId !== userId),
       }));
+      pushToGas('users.delete', { id: userId });
       pushToast('Akun dihapus dari sistem.', 'info');
     },
-    [pushToast]
+    [pushToast, pushToGas]
   );
 
   const importFacilitatorsBatch = useCallback(
     (rows = []) => {
       let added = 0;
       let updated = 0;
-      setData((prev) => {
-        const nextUsers = [...prev.users];
-        rows.forEach((row) => {
-          const accountNo = String(row.accountNo || '').trim().toUpperCase();
-          if (!accountNo || !row.fullName) return;
-          const idx = nextUsers.findIndex(
-            (u) => u.role === 'fasilitator' && u.accountNo.toUpperCase() === accountNo
-          );
-          const payload = {
-            accountNo,
-            fullName: row.fullName,
-            nik: row.nik || accountNo.toLowerCase(),
-            prodi: row.prodi || '-',
-            email: row.email || '',
-            role: 'fasilitator',
-            source: 'excel',
-            isActive: row.isActive !== false,
+      const changedUsers = [];
+      const nextUsers = [...data.users];
+
+      rows.forEach((row) => {
+        const accountNo = String(row.accountNo || '').trim().toUpperCase();
+        if (!accountNo || !row.fullName) return;
+        const idx = nextUsers.findIndex(
+          (u) => u.role === 'fasilitator' && u.accountNo.toUpperCase() === accountNo
+        );
+        const payload = {
+          accountNo,
+          fullName: row.fullName,
+          nik: row.nik || accountNo.toLowerCase(),
+          prodi: row.prodi || '-',
+          email: row.email || '',
+          role: 'fasilitator',
+          source: 'excel',
+          isActive: row.isActive !== false,
+        };
+        if (idx >= 0) {
+          const merged = { ...nextUsers[idx], ...payload };
+          nextUsers[idx] = merged;
+          changedUsers.push(merged);
+          updated += 1;
+        } else {
+          const created = {
+            ...payload,
+            id: `fas-${accountNo}-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
+            createdAt: nowWibIso(),
           };
-          if (idx >= 0) {
-            nextUsers[idx] = { ...nextUsers[idx], ...payload };
-            updated += 1;
-          } else {
-            nextUsers.push({
-              ...payload,
-              id: `fas-${accountNo}-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
-              createdAt: new Date().toISOString(),
-            });
-            added += 1;
-          }
-        });
-        return { ...prev, users: nextUsers };
+          nextUsers.push(created);
+          changedUsers.push(created);
+          added += 1;
+        }
       });
+
+      setData((prev) => ({ ...prev, users: nextUsers }));
+      if (changedUsers.length > 0) {
+        pushToGas('users.upsertBatch', { users: changedUsers });
+      }
       pushToast(
         `Import Excel Fasilitator selesai: ${added} baru, ${updated} diperbarui.`,
         'success'
       );
       return { added, updated };
     },
-    [pushToast]
+    [data.users, pushToast, pushToGas]
   );
 
   const importParticipantsBatch = useCallback(
     (rows = []) => {
       let addedCount = 0;
       let updatedCount = 0;
+      const changedUsers = [];
+      const nextUsers = [...data.users];
 
-      setData((prev) => {
-        const nextUsers = [...prev.users];
-        rows.forEach((row) => {
-          const accountNo = String(row.accountNo || '').trim().toUpperCase();
-          if (!accountNo) return;
-          const idx = nextUsers.findIndex(
-            (u) => u.role === 'peserta' && u.accountNo.toUpperCase() === accountNo
-          );
-          const payload = {
-            accountNo,
-            nim: String(row.nim || accountNo).trim(),
-            nik: String(row.nik || '').trim(),
-            fullName: String(row.fullName || '').trim(),
-            prodi: row.prodi || '-',
-            kelas: row.kelas || '',
-            namaWaliKelas: row.namaWaliKelas || '',
-            nomorWaliKelas: row.nomorWaliKelas || '',
-            role: 'peserta',
-            source: 'excel',
-            isActive: true,
+      rows.forEach((row) => {
+        const accountNo = String(row.accountNo || '').trim().toUpperCase();
+        if (!accountNo) return;
+        const idx = nextUsers.findIndex(
+          (u) => u.role === 'peserta' && u.accountNo.toUpperCase() === accountNo
+        );
+        const payload = {
+          accountNo,
+          nim: String(row.nim || accountNo).trim(),
+          nik: String(row.nik || '').trim(),
+          fullName: String(row.fullName || '').trim(),
+          prodi: row.prodi || '-',
+          kelas: row.kelas || '',
+          namaWaliKelas: row.namaWaliKelas || '',
+          nomorWaliKelas: row.nomorWaliKelas || '',
+          role: 'peserta',
+          source: 'excel',
+          isActive: true,
+        };
+        if (idx >= 0) {
+          const merged = { ...nextUsers[idx], ...payload };
+          nextUsers[idx] = merged;
+          changedUsers.push(merged);
+          updatedCount += 1;
+        } else {
+          const created = {
+            ...payload,
+            id: `pes-${accountNo}-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
+            createdAt: nowWibIso(),
           };
-          if (idx >= 0) {
-            nextUsers[idx] = { ...nextUsers[idx], ...payload };
-            updatedCount += 1;
-          } else {
-            nextUsers.push({
-              ...payload,
-              id: `pes-${accountNo}-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
-              createdAt: nowWibIso(),
-            });
-            addedCount += 1;
-          }
-        });
-
-        return { ...prev, users: nextUsers };
+          nextUsers.push(created);
+          changedUsers.push(created);
+          addedCount += 1;
+        }
       });
 
+      setData((prev) => ({ ...prev, users: nextUsers }));
+      if (changedUsers.length > 0) {
+        pushToGas('users.upsertBatch', { users: changedUsers });
+      }
       pushToast(
         `Berhasil impor ${addedCount} baru & ${updatedCount} diperbarui ke Data Peserta Induksi.`,
         'success'
       );
       return { addedCount, updatedCount };
     },
-    [pushToast]
+    [data.users, pushToast, pushToGas]
   );
 
   const updateSiteSettings = useCallback(
@@ -391,14 +468,32 @@ export function AppProvider({ children }) {
 
   const setKetuaKelas = useCallback(
     (induksiId, participantId) => {
-      const now = nowWibIso();
-    setData((prev) => ({
+      setData((prev) => ({
         ...prev,
         ketuaKelasByInduksi: {
           ...(prev.ketuaKelasByInduksi || {}),
           [induksiId]: participantId || null,
         },
       }));
+      // Sync is_ketua_kelas flags for this induksi to Google Sheets
+      data.plotting
+        .filter((p) => p.induksiId === induksiId)
+        .forEach((p) => {
+          pushToGas('entity.upsert', {
+            sheet: 'Plotting',
+            keyCol: 'id',
+            record: {
+              id: p.id,
+              induksi_id: p.induksiId,
+              facilitator_id: p.facilitatorId,
+              participant_id: p.participantId,
+              is_ketua_kelas: p.participantId === participantId,
+              participant_folder_id: p.participantFolderId || '',
+              assigned_at: p.assignedAt || nowWibIso(),
+              assigned_by: p.assignedBy || currentUser?.id || 'adm-1',
+            },
+          });
+        });
       pushToast(
         participantId
           ? 'Ketua Kelas berhasil ditetapkan untuk sesi ini.'
@@ -406,7 +501,7 @@ export function AppProvider({ children }) {
         'success'
       );
     },
-    [pushToast]
+    [data.plotting, currentUser?.id, pushToast, pushToGas]
   );
 
   // --- ADMIN: INDUKSI & PLOTTING ---
@@ -424,86 +519,165 @@ export function AppProvider({ children }) {
     };
   };
 
+  const toInduksiRecord = useCallback(
+    (x) => ({
+      id: x.id,
+      code: x.code || '',
+      title: x.title || '',
+      description: x.description || '',
+      start_at: x.startAt || '',
+      end_at: x.endAt || '',
+      location_name: x.locationName || '',
+      lat: x.lat ?? '',
+      lng: x.lng ?? '',
+      radius_m: x.radiusM ?? 150,
+      attendance_mode: x.attendanceMode || 'both',
+      ba_reporter_scheme: x.baReporterScheme || 'facilitator',
+      task_folder_url: x.taskFolderUrl || '',
+      recording_folder_url: x.recordingFolderUrl || '',
+      status: x.status || 'draft',
+      drive_folder_id: x.driveFolderId || '',
+      tasks_folder_id: x.tasksFolderId || '',
+      ba_folder_id: x.baFolderId || '',
+      created_by: x.createdBy || currentUser?.id || 'adm-1',
+    }),
+    [currentUser?.id]
+  );
+
   const saveInduksi = useCallback(
     (item) => {
-      const prepared = ensureAutoDriveLinks(item);
+      const prepared = ensureAutoDriveLinks({
+        ...item,
+        id: item.id || `ind-${Date.now()}`,
+      });
       setData((prev) => {
         const exists = prev.induksiList.some((x) => x.id === prepared.id);
         const nextList = exists
           ? prev.induksiList.map((x) => (x.id === prepared.id ? { ...x, ...prepared } : x))
-          : [{ ...prepared, id: prepared.id || `ind-${Date.now()}` }, ...prev.induksiList];
+          : [prepared, ...prev.induksiList];
         return { ...prev, induksiList: nextList };
+      });
+      pushToGas('entity.upsert', {
+        sheet: 'Induksi',
+        keyCol: 'id',
+        record: toInduksiRecord(prepared),
       });
       pushToast(`Sesi "${item.code}" berhasil disimpan & link folder Drive disiapkan.`, 'success');
     },
-    [pushToast]
+    [pushToast, pushToGas, toInduksiRecord]
   );
 
   const updateInduksiPatch = useCallback(
     (induksiId, patch, toastMsg) => {
+      const existing = data.induksiList.find((x) => x.id === induksiId);
+      const updated = existing ? ensureAutoDriveLinks({ ...existing, ...patch }) : null;
       setData((prev) => ({
         ...prev,
         induksiList: prev.induksiList.map((x) =>
           x.id === induksiId ? ensureAutoDriveLinks({ ...x, ...patch }) : x
         ),
       }));
+      if (updated) {
+        pushToGas('entity.upsert', {
+          sheet: 'Induksi',
+          keyCol: 'id',
+          record: toInduksiRecord(updated),
+        });
+      }
       if (toastMsg) pushToast(toastMsg, 'success');
     },
-    [pushToast]
+    [data.induksiList, pushToast, pushToGas, toInduksiRecord]
   );
 
   const assignPlotting = useCallback(
     (induksiId, facilitatorId, participantIds) => {
+      const now = nowWibIso();
+      const replacedRows = data.plotting.filter(
+        (p) => p.induksiId === induksiId && participantIds.includes(p.participantId)
+      );
+      const added = participantIds.map((pid) => ({
+        id: `plt-${induksiId}-${pid}-${Date.now()}`,
+        induksiId,
+        facilitatorId,
+        participantId: pid,
+        assignedAt: now,
+        assignedBy: currentUser?.id || 'adm-1',
+      }));
       setData((prev) => {
         const remaining = prev.plotting.filter(
           (p) => !(p.induksiId === induksiId && participantIds.includes(p.participantId))
         );
-        const added = participantIds.map((pid) => ({
-          id: `plt-${induksiId}-${pid}-${Date.now()}`,
-          induksiId,
-          facilitatorId,
-          participantId: pid,
-        }));
         return { ...prev, plotting: [...remaining, ...added] };
+      });
+      replacedRows.forEach((r) => {
+        pushToGas('entity.delete', { sheet: 'Plotting', keyCol: 'id', keyVal: r.id });
+      });
+      added.forEach((p) => {
+        pushToGas('entity.upsert', {
+          sheet: 'Plotting',
+          keyCol: 'id',
+          record: {
+            id: p.id,
+            induksi_id: p.induksiId,
+            facilitator_id: p.facilitatorId,
+            participant_id: p.participantId,
+            is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === p.participantId,
+            participant_folder_id: '',
+            assigned_at: p.assignedAt,
+            assigned_by: p.assignedBy,
+          },
+        });
       });
       pushToast(`${participantIds.length} peserta berhasil diplotting & folder pribadi disiapkan.`, 'success');
     },
-    [pushToast]
+    [data.plotting, data.ketuaKelasByInduksi, currentUser?.id, pushToast, pushToGas]
   );
 
   const removePlotting = useCallback(
     (induksiId, participantId) => {
-      const now = nowWibIso();
-    setData((prev) => ({
+      const removed = data.plotting.filter(
+        (p) => p.induksiId === induksiId && p.participantId === participantId
+      );
+      setData((prev) => ({
         ...prev,
         plotting: prev.plotting.filter(
           (p) => !(p.induksiId === induksiId && p.participantId === participantId)
         ),
       }));
+      removed.forEach((r) => {
+        pushToGas('entity.delete', { sheet: 'Plotting', keyCol: 'id', keyVal: r.id });
+      });
       pushToast('Plotting peserta dihapus dari sesi ini.', 'info');
     },
-    [pushToast]
+    [data.plotting, pushToast, pushToGas]
   );
 
   const importPlottingBatch = useCallback(
     (validRows = []) => {
       if (validRows.length === 0) return;
+      const now = nowWibIso();
+      const pairKeys = new Set(
+        validRows.map((r) => `${r.matchedInduksi.id}::${r.matchedPeserta.id}`)
+      );
+      const replacedRows = data.plotting.filter((p) =>
+        pairKeys.has(`${p.induksiId}::${p.participantId}`)
+      );
+      const added = validRows.map((r) => ({
+        id: `plt-${r.matchedInduksi.id}-${r.matchedPeserta.id}-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 4)}`,
+        induksiId: r.matchedInduksi.id,
+        facilitatorId: r.matchedFas.id,
+        participantId: r.matchedPeserta.id,
+        isKetuaKelas: Boolean(r.isKetuaKelas),
+        assignedAt: now,
+        assignedBy: currentUser?.id || 'adm-1',
+      }));
+
       setData((prev) => {
-        const pairKeys = new Set(
-          validRows.map((r) => `${r.matchedInduksi.id}::${r.matchedPeserta.id}`)
-        );
         const remaining = prev.plotting.filter(
           (p) => !pairKeys.has(`${p.induksiId}::${p.participantId}`)
         );
-        const added = validRows.map((r) => ({
-          id: `plt-${r.matchedInduksi.id}-${r.matchedPeserta.id}-${Date.now()}-${Math.random()
-            .toString(36)
-            .slice(2, 4)}`,
-          induksiId: r.matchedInduksi.id,
-          facilitatorId: r.matchedFas.id,
-          participantId: r.matchedPeserta.id,
-        }));
-
         const nextKetua = { ...(prev.ketuaKelasByInduksi || {}) };
         validRows.forEach((r) => {
           if (r.isKetuaKelas) {
@@ -517,26 +691,73 @@ export function AppProvider({ children }) {
           ketuaKelasByInduksi: nextKetua,
         };
       });
+
+      replacedRows.forEach((r) => {
+        pushToGas('entity.delete', { sheet: 'Plotting', keyCol: 'id', keyVal: r.id });
+      });
+      added.forEach((p) => {
+        pushToGas('entity.upsert', {
+          sheet: 'Plotting',
+          keyCol: 'id',
+          record: {
+            id: p.id,
+            induksi_id: p.induksiId,
+            facilitator_id: p.facilitatorId,
+            participant_id: p.participantId,
+            is_ketua_kelas: p.isKetuaKelas,
+            participant_folder_id: '',
+            assigned_at: p.assignedAt,
+            assigned_by: p.assignedBy,
+          },
+        });
+      });
+
       pushToast(
         `${validRows.length} plotting peserta berhasil diimpor dari Excel & folder pribadi disiapkan.`,
         'success'
       );
     },
-    [pushToast]
+    [data.plotting, currentUser?.id, pushToast, pushToGas]
   );
 
   const saveAssignment = useCallback(
     (assignment) => {
+      const now = nowWibIso();
+      const saved = {
+        ...assignment,
+        id: assignment.id || `asg-${Date.now()}`,
+        createdAt: assignment.createdAt || now,
+        updatedAt: now,
+      };
       setData((prev) => {
-        const exists = prev.assignments.some((a) => a.id === assignment.id);
+        const exists = prev.assignments.some((a) => a.id === saved.id);
         const nextAssignments = exists
-          ? prev.assignments.map((a) => (a.id === assignment.id ? assignment : a))
-          : [{ ...assignment, id: assignment.id || `asg-${Date.now()}` }, ...prev.assignments];
+          ? prev.assignments.map((a) => (a.id === saved.id ? saved : a))
+          : [saved, ...prev.assignments];
         return { ...prev, assignments: nextAssignments };
+      });
+      pushToGas('entity.upsert', {
+        sheet: 'Assignments',
+        keyCol: 'id',
+        record: {
+          id: saved.id,
+          induksi_id: saved.induksiId || '',
+          code: saved.code || '',
+          title: saved.title || '',
+          description: saved.description || '',
+          due_at: saved.dueAt || '',
+          max_score: saved.maxScore ?? 100,
+          max_edits: saved.maxEdits ?? 1,
+          allow_revision: saved.allowRevision !== false,
+          status: saved.status || 'active',
+          fields_json: JSON.stringify(saved.fields || []),
+          created_at: saved.createdAt,
+          updated_at: saved.updatedAt,
+        },
       });
       pushToast(`Penugasan "${assignment.title}" berhasil disimpan.`, 'success');
     },
-    [pushToast]
+    [pushToast, pushToGas]
   );
 
   const deleteAssignment = useCallback(
@@ -545,25 +766,45 @@ export function AppProvider({ children }) {
         ...prev,
         assignments: prev.assignments.filter((a) => a.id !== assignmentId),
       }));
+      pushToGas('entity.delete', { sheet: 'Assignments', keyCol: 'id', keyVal: assignmentId });
       pushToast('Penugasan berhasil dihapus.', 'info');
     },
-    [pushToast]
+    [pushToast, pushToGas]
   );
 
   // --- ADMIN & FASILITATOR: BANK SOAL & JADWAL STUDI KASUS ---
   const saveStudiKasusPaket = useCallback(
     (paket) => {
+      const saved = {
+        ...paket,
+        id: paket.id || `skp-${Date.now()}`,
+        createdAt: paket.createdAt || nowWibIso(),
+      };
       setData((prev) => {
         const list = prev.studiKasusBank || [];
-        const exists = list.some((p) => p.id === paket.id);
+        const exists = list.some((p) => p.id === saved.id);
         const next = exists
-          ? list.map((p) => (p.id === paket.id ? { ...p, ...paket } : p))
-          : [{ ...paket, id: paket.id || `skp-${Date.now()}`, createdAt: nowWibIso() }, ...list];
+          ? list.map((p) => (p.id === saved.id ? { ...p, ...saved } : p))
+          : [saved, ...list];
         return { ...prev, studiKasusBank: next };
+      });
+      pushToGas('entity.upsert', {
+        sheet: 'StudiKasusBank',
+        keyCol: 'id',
+        record: {
+          id: saved.id,
+          code: saved.code || '',
+          title: saved.title || '',
+          category: saved.category || '',
+          case_text: saved.caseText || '',
+          min_chars: saved.minChars ?? 0,
+          max_chars: saved.maxChars ?? 0,
+          created_at: saved.createdAt,
+        },
       });
       pushToast(`Paket Studi Kasus "${paket.title}" berhasil disimpan ke Bank Soal.`, 'success');
     },
-    [pushToast]
+    [pushToast, pushToGas]
   );
 
   const deleteStudiKasusPaket = useCallback(
@@ -572,9 +813,10 @@ export function AppProvider({ children }) {
         ...prev,
         studiKasusBank: (prev.studiKasusBank || []).filter((p) => p.id !== paketId),
       }));
+      pushToGas('entity.delete', { sheet: 'StudiKasusBank', keyCol: 'id', keyVal: paketId });
       pushToast('Paket Studi Kasus dihapus dari Bank Soal.', 'info');
     },
-    [pushToast]
+    [pushToast, pushToGas]
   );
 
   const saveStudiKasusSchedule = useCallback(
@@ -583,6 +825,16 @@ export function AppProvider({ children }) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat mengubah jadwal Studi Kasus.', 'warning');
         return;
       }
+      const existing = (data.studiKasusSchedules || []).find(
+        (s) =>
+          s.induksiId === schedule.induksiId &&
+          s.facilitatorId === schedule.facilitatorId
+      );
+      const saved = {
+        ...schedule,
+        id: existing?.id || schedule.id || `sks-${Date.now()}`,
+        updatedAt: nowWibIso(),
+      };
       setData((prev) => {
         const list = prev.studiKasusSchedules || [];
         const remaining = list.filter(
@@ -594,19 +846,25 @@ export function AppProvider({ children }) {
         );
         return {
           ...prev,
-          studiKasusSchedules: [
-            {
-              ...schedule,
-              id: schedule.id || `sks-${Date.now()}`,
-              updatedAt: nowWibIso(),
-            },
-            ...remaining,
-          ],
+          studiKasusSchedules: [saved, ...remaining],
         };
+      });
+      pushToGas('entity.upsert', {
+        sheet: 'StudiKasusSchedule',
+        keyCol: 'id',
+        record: {
+          id: saved.id,
+          induksi_id: saved.induksiId,
+          facilitator_id: saved.facilitatorId,
+          paket_id: saved.paketId,
+          start_at: saved.startAt || '',
+          end_at: saved.endAt || '',
+          updated_at: saved.updatedAt,
+        },
       });
       pushToast('Paket soal & timer Studi Kasus berhasil ditetapkan untuk peserta bimbingan.', 'success');
     },
-    [isReadOnlyInspect, pushToast]
+    [data.studiKasusSchedules, isReadOnlyInspect, pushToast, pushToGas]
   );
 
   const saveBATemplate = useCallback(
@@ -635,6 +893,45 @@ export function AppProvider({ children }) {
     [pushToast]
   );
 
+  const toAttendanceRecord = useCallback(
+    (a) => ({
+      id: a.id,
+      induksi_id: a.induksiId,
+      participant_id: a.participantId,
+      mode: a.mode || 'gps',
+      status: a.status || 'hadir',
+      recorded_by: a.recordedBy || a.participantId,
+      lat: a.lat ?? '',
+      lng: a.lng ?? '',
+      accuracy_m: a.accuracyM ?? '',
+      distance_m: a.distanceM ?? '',
+      is_within_radius: a.isWithinRadius ?? '',
+      note: a.note || '',
+      recorded_at: a.recordedAt || nowWibIso(),
+    }),
+    []
+  );
+
+  const toSubmissionRecord = useCallback(
+    (s) => ({
+      id: s.id,
+      assignment_id: s.assignmentId,
+      induksi_id: s.induksiId,
+      participant_id: s.participantId,
+      answers_json: JSON.stringify(s.answers || {}),
+      files_json: JSON.stringify(s.files || []),
+      status: s.status || 'submitted',
+      score: s.score ?? '',
+      feedback: s.feedback || '',
+      grading_history_json: JSON.stringify(s.gradingHistory || []),
+      edit_count: s.editCount ?? 0,
+      graded_by: s.gradedBy || '',
+      graded_at: s.gradedAt || '',
+      submitted_at: s.submittedAt || '',
+    }),
+    []
+  );
+
   // --- ATTENDANCE ACTIONS ---
   const submitGpsAttendance = useCallback(
     (record) => {
@@ -642,22 +939,28 @@ export function AppProvider({ children }) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat mengisi absensi.', 'warning');
         return;
       }
+      const replaced = data.attendance.filter(
+        (a) => a.induksiId === record.induksiId && a.participantId === record.participantId
+      );
+      const saved = {
+        ...record,
+        id: replaced[0]?.id || `att-${Date.now()}`,
+        mode: 'gps',
+        recordedAt: nowWibIso(),
+      };
       setData((prev) => {
         const filtered = prev.attendance.filter(
           (a) => !(a.induksiId === record.induksiId && a.participantId === record.participantId)
         );
         return {
           ...prev,
-          attendance: [
-            {
-              ...record,
-              id: `att-${Date.now()}`,
-              mode: 'gps',
-              recordedAt: new Date().toISOString(),
-            },
-            ...filtered,
-          ],
+          attendance: [saved, ...filtered],
         };
+      });
+      pushToGas('entity.upsert', {
+        sheet: 'Attendance',
+        keyCol: 'id',
+        record: toAttendanceRecord(saved),
       });
       pushToast(
         record.isWithinRadius
@@ -666,7 +969,7 @@ export function AppProvider({ children }) {
         record.isWithinRadius ? 'success' : 'warning'
       );
     },
-    [pushToast]
+    [data.attendance, isReadOnlyInspect, pushToast, pushToGas, toAttendanceRecord]
   );
 
   const saveFacilitatorAttendanceBatch = useCallback(
@@ -675,14 +978,14 @@ export function AppProvider({ children }) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat mengubah absensi.', 'warning');
         return;
       }
-      setData((prev) => {
-        const targetIds = new Set(entries.map((e) => e.participantId));
-        const remaining = prev.attendance.filter(
-          (a) => !(a.induksiId === induksiId && targetIds.has(a.participantId))
+      const now = nowWibIso();
+      const targetIds = new Set(entries.map((e) => e.participantId));
+      const added = entries.map((e) => {
+        const existing = data.attendance.find(
+          (a) => a.induksiId === induksiId && a.participantId === e.participantId
         );
-        const now = nowWibIso();
-        const added = entries.map((e) => ({
-          id: `att-${induksiId}-${e.participantId}-${Date.now()}`,
+        return {
+          id: existing?.id || `att-${induksiId}-${e.participantId}-${Date.now()}`,
           induksiId,
           participantId: e.participantId,
           mode: 'facilitator',
@@ -690,12 +993,24 @@ export function AppProvider({ children }) {
           recordedBy: recorderId,
           note: e.note || '',
           recordedAt: now,
-        }));
+        };
+      });
+      setData((prev) => {
+        const remaining = prev.attendance.filter(
+          (a) => !(a.induksiId === induksiId && targetIds.has(a.participantId))
+        );
         return { ...prev, attendance: [...added, ...remaining] };
+      });
+      added.forEach((a) => {
+        pushToGas('entity.upsert', {
+          sheet: 'Attendance',
+          keyCol: 'id',
+          record: toAttendanceRecord(a),
+        });
       });
       pushToast('Daftar presensi peserta berhasil disimpan.', 'success');
     },
-    [pushToast]
+    [data.attendance, isReadOnlyInspect, pushToast, pushToGas, toAttendanceRecord]
   );
 
   // --- SUBMISSION & GRADING ---
@@ -705,34 +1020,40 @@ export function AppProvider({ children }) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat mengirim/mengedit tugas.', 'warning');
         return;
       }
+      const existing = data.submissions.find(
+        (s) => s.assignmentId === assignmentId && s.participantId === participantId
+      );
+      const nextEditCount = existing ? (existing.editCount ?? 0) + 1 : 0;
+      const nextSub = {
+        id: existing?.id || `sub-${Date.now()}`,
+        assignmentId,
+        induksiId,
+        participantId,
+        answers,
+        files,
+        status: 'submitted',
+        score: existing?.score ?? null,
+        feedback: existing?.feedback || '',
+        gradedBy: existing?.gradedBy || null,
+        gradedAt: existing?.gradedAt || null,
+        gradingHistory: existing?.gradingHistory || [],
+        editCount: nextEditCount,
+        submittedAt: nowWibIso(),
+      };
       setData((prev) => {
-        const existing = prev.submissions.find(
-          (s) => s.assignmentId === assignmentId && s.participantId === participantId
-        );
         const remaining = prev.submissions.filter(
           (s) => !(s.assignmentId === assignmentId && s.participantId === participantId)
         );
-        const nextEditCount = existing ? (existing.editCount ?? 0) + 1 : 0;
-        const nextSub = {
-          id: existing?.id || `sub-${Date.now()}`,
-          assignmentId,
-          induksiId,
-          participantId,
-          answers,
-          files,
-          status: 'submitted',
-          score: existing?.score ?? null,
-          feedback: existing?.feedback || '',
-          gradedBy: existing?.gradedBy || null,
-          gradedAt: existing?.gradedAt || null,
-          editCount: nextEditCount,
-          submittedAt: nowWibIso(),
-        };
         return { ...prev, submissions: [nextSub, ...remaining] };
+      });
+      pushToGas('entity.upsert', {
+        sheet: 'Submissions',
+        keyCol: 'id',
+        record: toSubmissionRecord(nextSub),
       });
       pushToast('Tugas berhasil dikumpulkan (WIB) & masuk ke folder Google Drive Anda.', 'success');
     },
-    [pushToast]
+    [data.submissions, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
   );
 
   const gradeSubmission = useCallback(
@@ -743,50 +1064,46 @@ export function AppProvider({ children }) {
       }
       const numericScore = score === '' || score === null ? null : Number(score);
       const now = nowWibIso();
+      const existing = data.submissions.find((s) => s.id === submissionId);
 
-      setData((prev) => {
-        const existing = prev.submissions.find((s) => s.id === submissionId);
-        if (existing) {
-          const prevHist = Array.isArray(existing.gradingHistory)
-            ? existing.gradingHistory
-            : existing.score !== null && existing.score !== undefined
-            ? [
-                {
-                  attempt: 1,
-                  score: existing.score,
-                  feedback: existing.feedback || '',
-                  gradedAt: existing.gradedAt || now,
-                },
-              ]
-            : [];
-          const nextHist = [
-            ...prevHist,
-            {
-              attempt: prevHist.length + 1,
-              score: numericScore,
-              feedback,
-              gradedAt: now,
-            },
-          ];
-          return {
-            ...prev,
-            submissions: prev.submissions.map((s) =>
-              s.id === submissionId
-                ? {
-                    ...s,
-                    score: numericScore,
-                    status,
-                    feedback,
-                    gradedBy,
-                    gradedAt: now,
-                    gradingHistory: nextHist,
-                  }
-                : s
-            ),
-          };
-        }
-        // Buat record penilaian langsung meskipun peserta belum mengumpulkan tugas
-        const created = {
+      let savedSub;
+      if (existing) {
+        const prevHist = Array.isArray(existing.gradingHistory)
+          ? existing.gradingHistory
+          : existing.score !== null && existing.score !== undefined
+          ? [
+              {
+                attempt: 1,
+                score: existing.score,
+                feedback: existing.feedback || '',
+                gradedAt: existing.gradedAt || now,
+              },
+            ]
+          : [];
+        const nextHist = [
+          ...prevHist,
+          {
+            attempt: prevHist.length + 1,
+            score: numericScore,
+            feedback,
+            gradedAt: now,
+          },
+        ];
+        savedSub = {
+          ...existing,
+          score: numericScore,
+          status,
+          feedback,
+          gradedBy,
+          gradedAt: now,
+          gradingHistory: nextHist,
+        };
+        setData((prev) => ({
+          ...prev,
+          submissions: prev.submissions.map((s) => (s.id === submissionId ? savedSub : s)),
+        }));
+      } else {
+        savedSub = {
           id: `sub-${Date.now()}`,
           assignmentId,
           induksiId,
@@ -799,6 +1116,7 @@ export function AppProvider({ children }) {
           gradedBy,
           gradedAt: now,
           submittedAt: null,
+          editCount: 0,
           gradingHistory: [
             {
               attempt: 1,
@@ -808,11 +1126,20 @@ export function AppProvider({ children }) {
             },
           ],
         };
-        return { ...prev, submissions: [created, ...prev.submissions] };
+        setData((prev) => ({
+          ...prev,
+          submissions: [savedSub, ...prev.submissions],
+        }));
+      }
+
+      pushToGas('entity.upsert', {
+        sheet: 'Submissions',
+        keyCol: 'id',
+        record: toSubmissionRecord(savedSub),
       });
       pushToast('Penilaian tugas berhasil disimpan.', 'success');
     },
-    [pushToast]
+    [data.submissions, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
   );
 
   // --- BERITA ACARA + AUTO EMAIL NOTIFICATION TO FACILITATOR ---
@@ -832,13 +1159,20 @@ export function AppProvider({ children }) {
 
       setData((prev) => {
         const remaining = prev.beritaAcara.filter((b) => b.id !== saved.id);
-        // Cari fasilitator terkait sesi/kelompok untuk pengiriman notifikasi email
-        let fasUser = prev.users.find((u) => u.id === saved.facilitatorId);
+        // Cari fasilitator yang bersangkutan (pengirim BA atau fasilitator kelompok pada sesi tersebut)
+        let fasUser = prev.users.find(
+          (u) => u.id === (saved.facilitatorId || saved.autoSnapshot?.facilitatorId)
+        );
         if (!fasUser && saved.autoSnapshot?.facilitatorName) {
           fasUser = prev.users.find(
             (u) => u.role === 'fasilitator' && u.fullName === saved.autoSnapshot.facilitatorName
           );
         }
+        const recipientEmail =
+          fasUser?.email || saved.autoSnapshot?.facilitatorEmail || '';
+        const recipientName =
+          fasUser?.fullName || saved.autoSnapshot?.facilitatorName || 'Fasilitator';
+
         const emailLog = {
           id: `mail-${Date.now()}`,
           baId: saved.id,
@@ -846,14 +1180,32 @@ export function AppProvider({ children }) {
           induksiId: saved.induksiId,
           induksiCode: saved.autoSnapshot?.induksiCode || '-',
           recipientId: fasUser?.id || null,
-          recipientName: fasUser?.fullName || saved.autoSnapshot?.facilitatorName || 'Fasilitator',
-          recipientEmail: fasUser?.email || '(email fasilitator belum diisi)',
+          recipientName,
+          recipientEmail: recipientEmail || '(email fasilitator belum diisi)',
           subject: `[Web Induksi] Berita Acara Terbit — ${saved.autoSnapshot?.induksiCode || ''} (${saved.docNumber})`,
           reporterRole: saved.reporterRole || 'Fasilitator',
           reporterName: saved.autoSnapshot?.reporterName || '-',
           sentAt: now,
-          status: fasUser?.email ? 'sent' : 'no_email',
+          status: recipientEmail ? 'sent' : 'no_email',
         };
+
+        // Jika backend GAS terhubung, kirim email asli ke email Fasilitator yang bersangkutan
+        if (getGasUrl() && recipientEmail) {
+          callGasApi('ba.sendEmailNotification', {
+            recipient_email: recipientEmail,
+            recipient_name: recipientName,
+            doc_number: saved.docNumber,
+            induksi_code: saved.autoSnapshot?.induksiCode || '',
+            induksi_title: saved.autoSnapshot?.induksiTitle || '',
+            bidang_studi: saved.autoSnapshot?.bidangStudi || '-',
+            hadir: saved.autoSnapshot?.hadir ?? 0,
+            total_peserta: saved.autoSnapshot?.totalPeserta ?? 0,
+            task_folder_url: saved.autoSnapshot?.taskFolderUrl || '',
+            recording_folder_url: saved.autoSnapshot?.recordingFolderUrl || '',
+          }).catch(() => {
+            // Abaikan error jaringan agar penyimpanan lokal tetap aman
+          });
+        }
 
         return {
           ...prev,
@@ -862,19 +1214,39 @@ export function AppProvider({ children }) {
         };
       });
 
+      pushToGas('entity.upsert', {
+        sheet: 'BeritaAcara',
+        keyCol: 'id',
+        record: {
+          id: saved.id,
+          template_id: saved.templateId || '',
+          induksi_id: saved.induksiId,
+          facilitator_id: saved.facilitatorId || '',
+          doc_number: saved.docNumber || '',
+          autofill_snapshot_json: JSON.stringify(saved.autoSnapshot || {}),
+          manual_fields_json: JSON.stringify(saved.manualFields || {}),
+          status: saved.status || 'published',
+          drive_file_id: saved.driveFileId || '',
+          drive_url: saved.driveUrl || '',
+          signed_at: saved.signedAt,
+        },
+      });
+
       pushToast(
         'Berita Acara terbit, diarsipkan ke Drive & notifikasi dikirim ke email Fasilitator.',
         'success'
       );
       return saved;
     },
-    [pushToast]
+    [isReadOnlyInspect, pushToast, pushToGas]
   );
 
   const value = {
     data,
     currentUser,
     isReadOnlyInspect,
+    syncingDb,
+    syncFromDatabase,
     toasts,
     pushToast,
     dismissToast,

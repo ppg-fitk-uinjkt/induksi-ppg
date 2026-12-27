@@ -222,6 +222,8 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       startAt: induksi?.startAt || '',
       endAt: induksi?.endAt || '',
       bidangStudi,
+      facilitatorId: fasUser?.id || null,
+      facilitatorEmail: fasUser?.email || '',
       facilitatorName: fasUser?.fullName || '-',
       ketuaKelasName: ketuaUser?.fullName || '-',
       reporterRole: isKetuaMode ? 'Ketua Kelas' : 'Fasilitator',

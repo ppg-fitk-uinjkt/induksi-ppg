@@ -13,8 +13,10 @@ import {
   ChevronDown,
   Eye,
   ArrowLeft,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
+import { getGasUrl } from '../../utils/gasClient.js';
 import { getInitials } from '../../utils/geo.js';
 
 const ROLE_META = {
@@ -28,6 +30,8 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
     data,
     currentUser,
     isReadOnlyInspect,
+    syncingDb,
+    syncFromDatabase,
     switchDemoUser,
     exitAdminInspect,
     logout,
@@ -391,8 +395,22 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
               </div>
             </div>
 
-            {/* Right Controls: Bell + User Avatar (Demo Role Switcher Removed) */}
+            {/* Right Controls: Sync Database + Bell + User Avatar */}
             <div className="flex items-center gap-2.5 shrink-0">
+              {getGasUrl() ? (
+                <button
+                  type="button"
+                  disabled={syncingDb}
+                  onClick={() => syncFromDatabase(false)}
+                  title="Tarik data terbaru dari Google Sheets"
+                  className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-white border border-slate-200/70 shadow-soft text-xs font-bold text-slate-700 hover:text-brand-700 hover:border-brand-300 disabled:opacity-50 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingDb ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">
+                    {syncingDb ? 'Menyinkronkan...' : 'Sinkron Database'}
+                  </span>
+                </button>
+              ) : null}
 
               <button
                 type="button"
