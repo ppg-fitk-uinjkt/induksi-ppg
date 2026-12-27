@@ -249,7 +249,12 @@ export function renderTemplateString(templateText = '', valueMap = {}) {
   const lowerMap = new Map(
     Object.entries(valueMap || {}).map(([k, v]) => [k.trim().toLowerCase(), v])
   );
-  return String(templateText || '').replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, rawKey) => {
+  // Bersihkan tag HTML / &nbsp; yang tersisip di dalam {{ ... }} oleh Google Docs
+  const normalized = String(templateText || '').replace(
+    /\{\{(?:(?!\}\})[\s\S])*?\}\}/g,
+    (m) => m.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ')
+  );
+  return normalized.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, rawKey) => {
     const val = lowerMap.get(rawKey.trim().toLowerCase());
     return val !== undefined && val !== null && String(val).trim() !== '' ? String(val) : '-';
   });

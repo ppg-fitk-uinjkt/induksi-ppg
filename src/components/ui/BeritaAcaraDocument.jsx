@@ -64,10 +64,15 @@ export function BeritaAcaraDocument({
   const systemValueMap = {
     'Nomor Surat': beritaAcara.docNumber || '-',
     Hari: sched.hari,
+    'Hari Pelaksanaan': sched.hari,
     Tanggal: sched.tanggal,
+    'Tanggal Pelaksanaan': sched.tanggal,
     Bulan: sched.bulan,
+    'Bulan Pelaksanaan': sched.bulan,
     Tahun: sched.tahun,
+    'Tahun Pelaksanaan': sched.tahun,
     'Hari, Tanggal': sched.hariTanggal,
+    'Hari, Tanggal Pelaksanaan': sched.hariTanggal,
     'Bidang Studi': snap.bidangStudi || '-',
     Fasilitator: snap.facilitatorName || '-',
     Dosen: snap.facilitatorName || '-',
@@ -256,16 +261,20 @@ export function BeritaAcaraDocument({
     </div>
   );
 
-  // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs), render layout aslinya!
+  // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs), render sesuai ukuran kertas A4 & layout aslinya!
   if (template.rawHtml && template.rawHtml.trim()) {
-    const segments = template.rawHtml.split(
+    const cleanRawHtml = template.rawHtml.replace(
+      /\{\{(?:(?!\}\})[\s\S])*?\}\}/g,
+      (m) => m.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ')
+    );
+    const segments = cleanRawHtml.split(
       /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code|TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\})/gi
     );
-    const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(template.rawHtml);
-    const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(template.rawHtml);
+    const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(cleanRawHtml);
+    const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(cleanRawHtml);
 
     return (
-      <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-slate-900 space-y-4">
+      <div className="print-only-area w-full max-w-[210mm] mx-auto bg-white border border-slate-300 shadow-sm px-6 py-8 sm:px-[18mm] sm:py-[15mm] text-slate-900 overflow-x-auto">
         {segments.map((seg, i) => {
           const lower = seg.trim().toLowerCase();
           if (/^\{\{\s*data presensi\s*\}\}$/.test(lower)) {
@@ -310,14 +319,13 @@ export function BeritaAcaraDocument({
           return (
             <div
               key={i}
-              className="text-xs sm:text-sm leading-relaxed text-slate-900"
               dangerouslySetInnerHTML={{ __html: renderedHtml }}
             />
           );
         })}
 
         {(!hasQrInTemplate || !hasTtdInTemplate) && (
-          <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
+          <div className="pt-4 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
             {!hasQrInTemplate ? renderQrBlock() : <div />}
             {!hasTtdInTemplate ? renderSignatureBox() : <div />}
           </div>

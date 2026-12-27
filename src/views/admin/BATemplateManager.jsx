@@ -743,17 +743,19 @@ export function BATemplateManager() {
                     Lanjut ke Custom Form &amp; Pemetaan →
                   </Button>
                 </div>
-                {draft.rawHtml ? (
-                  <div
-                    className="p-6 rounded-xl border border-slate-200 bg-white max-h-[55vh] overflow-y-auto text-xs sm:text-sm text-slate-900 shadow-inner"
-                    dangerouslySetInnerHTML={{ __html: draft.rawHtml }}
-                  />
-                ) : draft.sourceDocId ? (
+                {draft.sourceDocId ? (
                   <iframe
                     src={`https://docs.google.com/document/d/${draft.sourceDocId}/preview`}
                     title="Preview Google Docs Template"
-                    className="w-full h-[55vh] rounded-xl border border-slate-200 bg-white"
+                    className="w-full h-[65vh] rounded-xl border border-slate-200 bg-white"
                   />
+                ) : draft.rawHtml ? (
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-100 max-h-[65vh] overflow-y-auto">
+                    <div
+                      className="w-full max-w-[210mm] mx-auto bg-white border border-slate-300 shadow-sm px-6 py-8 sm:px-[18mm] sm:py-[15mm] text-slate-900 overflow-x-auto"
+                      dangerouslySetInnerHTML={{ __html: draft.rawHtml }}
+                    />
+                  </div>
                 ) : (
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 max-h-60 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-slate-800 leading-relaxed">
                     {draft.rawContent || 'Isi template kosong.'}
