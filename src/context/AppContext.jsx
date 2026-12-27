@@ -107,6 +107,15 @@ export function AppProvider({ children }) {
               studiKasusBank: res.data.studiKasusBank || [],
               studiKasusSchedules: res.data.studiKasusSchedules || [],
               beritaAcara: res.data.beritaAcara || [],
+              siteSettings: res.data.siteSettings
+                ? { ...(prev.siteSettings || SEED_DATA.siteSettings), ...res.data.siteSettings }
+                : prev.siteSettings,
+              baTemplate: res.data.baTemplate
+                ? { ...(prev.baTemplate || SEED_DATA.baTemplate), ...res.data.baTemplate }
+                : prev.baTemplate,
+              baTemplatesByInduksi: res.data.baTemplatesByInduksi
+                ? { ...(prev.baTemplatesByInduksi || {}), ...res.data.baTemplatesByInduksi }
+                : prev.baTemplatesByInduksi,
             };
           });
           if (!silent) {
@@ -129,8 +138,20 @@ export function AppProvider({ children }) {
 
   // Tarik data terbaru dari Google Sheets otomatis saat halaman dibuka
   useEffect(() => {
-    if (getGasUrl() && currentUserId) {
+    if (!getGasUrl()) return;
+    if (currentUserId) {
       syncFromDatabase(true);
+    } else {
+      callGasApi('settings.pullPublic', {})
+        .then((res) => {
+          if (res?.ok && res?.data?.siteSettings) {
+            setData((prev) => ({
+              ...prev,
+              siteSettings: { ...SEED_DATA.siteSettings, ...res.data.siteSettings },
+            }));
+          }
+        })
+        .catch(() => {});
     }
   }, [currentUserId]);
 
@@ -549,14 +570,18 @@ export function AppProvider({ children }) {
 
   const updateSiteSettings = useCallback(
     (patch, toastMsg = 'Pengaturan tampilan & branding berhasil disimpan.') => {
-      const now = nowWibIso();
-    setData((prev) => ({
+      const nextSettings = {
+        ...(data.siteSettings || SEED_DATA.siteSettings),
+        ...patch,
+      };
+      setData((prev) => ({
         ...prev,
-        siteSettings: { ...(prev.siteSettings || SEED_DATA.siteSettings), ...patch },
+        siteSettings: nextSettings,
       }));
+      pushToGas('settings.save', { key: 'siteSettings', value: nextSettings });
       if (toastMsg) pushToast(toastMsg, 'success');
     },
-    [pushToast]
+    [data.siteSettings, pushToast, pushToGas]
   );
 
   const setKetuaKelas = useCallback(
@@ -1113,18 +1138,19 @@ export function AppProvider({ children }) {
   const saveBATemplate = useCallback(
     (template, induksiId = null) => {
       if (!induksiId) {
-        const now = nowWibIso();
-    setData((prev) => ({ ...prev, baTemplate: template }));
+        setData((prev) => ({ ...prev, baTemplate: template }));
+        pushToGas('settings.save', { key: 'baTemplate', value: template });
         pushToast('Master Template Berita Acara berhasil diperbarui.', 'success');
       } else {
-        const now = nowWibIso();
-    setData((prev) => ({
+        const nextByInduksi = {
+          ...(data.baTemplatesByInduksi || {}),
+          [induksiId]: template,
+        };
+        setData((prev) => ({
           ...prev,
-          baTemplatesByInduksi: {
-            ...(prev.baTemplatesByInduksi || {}),
-            [induksiId]: template,
-          },
+          baTemplatesByInduksi: nextByInduksi,
         }));
+        pushToGas('settings.save', { key: 'baTemplatesByInduksi', value: nextByInduksi });
         pushToast(
           template?.followMaster === false
             ? 'Template Berita Acara khusus sesi ini berhasil disimpan.'
@@ -1133,7 +1159,7 @@ export function AppProvider({ children }) {
         );
       }
     },
-    [pushToast]
+    [data.baTemplatesByInduksi, pushToast, pushToGas]
   );
 
   const toAttendanceRecord = useCallback(

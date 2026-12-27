@@ -26,6 +26,7 @@ var SCHEMAS_ = {
   StudiKasusSchedule: ['id', 'induksi_id', 'facilitator_id', 'paket_id', 'start_at', 'end_at', 'updated_at'],
   BATemplates: ['id', 'induksi_id', 'title', 'header_instansi', 'header_fakultas', 'doc_prefix', 'closing_text', 'extra_fields_json', 'signature_config_json', 'updated_by', 'updated_at'],
   BeritaAcara: ['id', 'template_id', 'induksi_id', 'facilitator_id', 'doc_number', 'autofill_snapshot_json', 'manual_fields_json', 'status', 'drive_file_id', 'drive_url', 'signed_at'],
+  Settings: ['key', 'value_json', 'updated_at'],
 };
 
 function getConfig_() {
@@ -661,6 +662,14 @@ function pullAllDatabase_() {
     };
   });
 
+  const settingsRows = readSheetObjects_('Settings');
+  const settingsMap = {};
+  settingsRows.forEach(function (r) {
+    if (r.key) {
+      settingsMap[r.key] = safeParse(r.value_json, null);
+    }
+  });
+
   return {
     users: users,
     induksiList: induksiList,
@@ -672,6 +681,9 @@ function pullAllDatabase_() {
     studiKasusBank: studiKasusBank,
     studiKasusSchedules: studiKasusSchedules,
     beritaAcara: beritaAcara,
+    siteSettings: settingsMap.siteSettings || null,
+    baTemplate: settingsMap.baTemplate || null,
+    baTemplatesByInduksi: settingsMap.baTemplatesByInduksi || null,
   };
 }
 
@@ -823,6 +835,26 @@ function doPost(e) {
       case 'db.pullAll': {
         const snapshot = pullAllDatabase_();
         return jsonResponse_(true, 'Database berhasil disinkronkan dari Google Sheets', snapshot);
+      }
+      case 'settings.save': {
+        upsertSheetRow_('Settings', 'key', {
+          key: String(payload.key || ''),
+          value_json: JSON.stringify(payload.value || {}),
+          updated_at: nowWibIso_(),
+        });
+        return jsonResponse_(true, 'Pengaturan disimpan ke Google Sheets');
+      }
+      case 'settings.pullPublic': {
+        const rows = readSheetObjects_('Settings');
+        let siteSettings = null;
+        rows.forEach(function (r) {
+          if (r.key === 'siteSettings') {
+            try {
+              siteSettings = JSON.parse(r.value_json || 'null');
+            } catch (err) {}
+          }
+        });
+        return jsonResponse_(true, 'Public settings', { siteSettings: siteSettings });
       }
       case 'users.upsertBatch': {
         const res = upsertUsersBatch_(payload.users || []);
