@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { THEME_PRESETS } from '../../utils/theme.js';
-import { formatWibDateTime } from '../../utils/geo.js';
+import { formatDateTimeID } from '../../utils/geo.js';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -467,7 +467,7 @@ export function AdminSettings() {
           action={
             lastBackupAt ? (
               <Badge tone="brand">
-                Backup Terakhir: {formatWibDateTime(lastBackupAt)}
+                Backup Terakhir: {formatDateTimeID(lastBackupAt)}
               </Badge>
             ) : (
               <Badge tone="warning">Belum Ada Backup</Badge>
@@ -574,7 +574,7 @@ export function AdminSettings() {
               <div className="flex justify-between">
                 <span className="text-slate-500">Tanggal Backup</span>
                 <span className="font-bold text-slate-900">
-                  {restorePreview.exportedAt ? formatWibDateTime(restorePreview.exportedAt) : '-'}
+                  {restorePreview.exportedAt ? formatDateTimeID(restorePreview.exportedAt) : '-'}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -637,7 +637,7 @@ export function AdminSettings() {
               <p className="font-bold">Pastikan file backup sudah tersimpan aman di perangkat Anda.</p>
               <p className="mt-0.5 text-rose-800">
                 Backup terakhir tercatat pada:{' '}
-                <strong>{lastBackupAt ? formatWibDateTime(lastBackupAt) : '-'}</strong>
+                <strong>{lastBackupAt ? formatDateTimeID(lastBackupAt) : '-'}</strong>
               </p>
             </div>
           </div>
