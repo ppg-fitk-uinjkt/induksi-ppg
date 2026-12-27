@@ -353,9 +353,8 @@ export function DynamicFormRenderer({
                         }
                         className={`${inputBase} resize-y`}
                       />
-                      <div className="flex justify-between text-[11px] text-slate-500">
-                        <span>Anti-Enter aktif (rapi di Excel)</span>
-                        <span className="font-bold tabular-nums">{skVal.length} karakter</span>
+                      <div className="flex justify-end text-xs text-slate-600">
+                        <span className="font-bold tabular-nums text-slate-800">{skVal.length} karakter</span>
                       </div>
                     </div>
                   );

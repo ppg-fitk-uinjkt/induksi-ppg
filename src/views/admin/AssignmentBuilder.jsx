@@ -131,6 +131,7 @@ export function AssignmentBuilder() {
           maxEdits: 1,
           allowRevision: true,
           gradingMode: 'per_item',
+          rubricEnabled: true,
           rubric: JSON.parse(JSON.stringify(DEFAULT_RUBRIC)),
           status: 'published',
           fields: [createEmptyField('short_text'), createEmptyField('file_upload')],
@@ -716,58 +717,81 @@ export function AssignmentBuilder() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h4 className="text-sm font-extrabold text-slate-900">
-                          Rubrik Penilaian (Acuan Fasilitator)
+                          Rubrik Penilaian (Acuan Dosen)
                         </h4>
                         <p className="text-[11px] text-slate-500">
-                          Fasilitator melihat tabel rubrik ini sebagai panduan, lalu memasukkan nilai secara manual.
+                          {draft.rubricEnabled !== false
+                            ? 'Aktif — Dosen melihat tabel rubrik ini sebagai panduan saat menilai.'
+                            : 'Non-aktif — Rubrik tidak ditampilkan di laman penilaian Dosen.'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          icon={Plus}
-                          onClick={() => {
-                            const nextLvl = String(
-                              Math.max(0, Number(levels[levels.length - 1] || 70) - 10)
-                            );
-                            const key = levels.includes(nextLvl)
-                              ? `${nextLvl}_${levels.length}`
-                              : nextLvl;
-                            setRubric({
-                              levels: [...levels, key],
-                              rows: rows.map((r) => ({
-                                ...r,
-                                descriptions: { ...(r.descriptions || {}), [key]: '' },
-                              })),
-                            });
-                          }}
-                        >
-                          Kolom Nilai
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          icon={Plus}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
                           onClick={() =>
-                            setRubric({
-                              levels,
-                              rows: [
-                                ...rows,
-                                {
-                                  id: `rub-${Date.now()}`,
-                                  indicator: 'Indikator Baru',
-                                  descriptions: Object.fromEntries(levels.map((l) => [l, ''])),
-                                },
-                              ],
-                            })
+                            setDraft((prev) => ({
+                              ...prev,
+                              rubricEnabled: prev.rubricEnabled === false ? true : false,
+                            }))
                           }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                            draft.rubricEnabled !== false
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-200 text-slate-700 border-slate-300'
+                          }`}
                         >
-                          Indikator
-                        </Button>
+                          {draft.rubricEnabled !== false ? 'Rubrik: Aktif' : 'Rubrik: Non-Aktif'}
+                        </button>
+                        {draft.rubricEnabled !== false ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon={Plus}
+                              onClick={() => {
+                                const nextLvl = String(
+                                  Math.max(0, Number(levels[levels.length - 1] || 70) - 10)
+                                );
+                                const key = levels.includes(nextLvl)
+                                  ? `${nextLvl}_${levels.length}`
+                                  : nextLvl;
+                                setRubric({
+                                  levels: [...levels, key],
+                                  rows: rows.map((r) => ({
+                                    ...r,
+                                    descriptions: { ...(r.descriptions || {}), [key]: '' },
+                                  })),
+                                });
+                              }}
+                            >
+                              Kolom Nilai
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="soft"
+                              icon={Plus}
+                              onClick={() =>
+                                setRubric({
+                                  levels,
+                                  rows: [
+                                    ...rows,
+                                    {
+                                      id: `rub-${Date.now()}`,
+                                      indicator: 'Indikator Baru',
+                                      descriptions: Object.fromEntries(levels.map((l) => [l, ''])),
+                                    },
+                                  ],
+                                })
+                              }
+                            >
+                              Indikator
+                            </Button>
+                          </>
+                        ) : null}
                       </div>
                     </div>
 
+                    {draft.rubricEnabled !== false ? (
                     <div className="overflow-x-auto rounded-xl border border-slate-200">
                       <table className="w-full text-xs border-collapse">
                         <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
@@ -880,6 +904,7 @@ export function AssignmentBuilder() {
                         </tbody>
                       </table>
                     </div>
+                    ) : null}
                   </Card>
                 );
               })()}

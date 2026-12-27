@@ -13,6 +13,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
+import { callGasApi, getGasUrl } from '../../utils/gasClient.js';
 import { formatDateID, formatDateTimeID, nowWibIso } from '../../utils/geo.js';
 import {
   formatNomorSurat,
@@ -69,6 +70,46 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const [execTime, setExecTime] = useState('08:00 - 16:00 WIB');
   const [execDuration, setExecDuration] = useState('8 Jam');
   const [previewBA, setPreviewBA] = useState(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+  const [pdfGenerating, setPdfGenerating] = useState(false);
+
+  const handleGeneratePdfPreview = async () => {
+    if (!effectiveTemplate?.sourceDocId || !getGasUrl()) return;
+    setPdfGenerating(true);
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const baseVerify = data.siteSettings?.verificationBaseUrl?.trim()
+        ? `${data.siteSettings.verificationBaseUrl.replace(/\/$/, '')}${
+            data.siteSettings.verificationBaseUrl.includes('?') ? '&' : '?verify='
+          }`
+        : `${origin}/?verify=`;
+      const res = await callGasApi('ba.generateFromTemplate', {
+        template_doc_id: effectiveTemplate.sourceDocId,
+        ba_folder_id: selectedInduksi?.baFolderId || '',
+        output_name: `Preview_BA_${selectedInduksi?.code || 'Induksi'}_${Date.now()}`,
+        replacements: valueMap,
+        signature_base64: signatureData || '',
+        sig_width_px: sigConfig.widthPx || 160,
+        sig_height_px: sigConfig.heightPx || 72,
+        verification_url: `${baseVerify}${encodeURIComponent(liveMirrorBA.docNumber || '')}`,
+        peserta_rows: liveMirrorBA.autoSnapshot?.pesertaRows || [],
+        task_rows: liveMirrorBA.autoSnapshot?.taskRows || [],
+      });
+      if (res?.ok && res?.data?.preview_url) {
+        setPdfPreviewUrl(res.data.preview_url);
+      }
+    } catch {
+      // fallback ke preview dokumen di layar
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (baStep === 4 && effectiveTemplate?.sourceDocId && getGasUrl() && !pdfPreviewUrl) {
+      handleGeneratePdfPreview();
+    }
+  }, [baStep]);
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
@@ -631,7 +672,17 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                 <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(3)}>
                   Ubah Tanda Tangan
                 </Button>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {effectiveTemplate?.sourceDocId && getGasUrl() ? (
+                    <Button
+                      variant="secondary"
+                      icon={Eye}
+                      disabled={pdfGenerating}
+                      onClick={handleGeneratePdfPreview}
+                    >
+                      {pdfGenerating ? 'Menyusun PDF Asli...' : 'Refresh Preview PDF Asli'}
+                    </Button>
+                  ) : null}
                   <Button variant="secondary" icon={Printer} onClick={() => window.print()}>
                     Cetak PDF
                   </Button>
@@ -640,11 +691,19 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                   </Button>
                 </div>
               </div>
-              <BeritaAcaraDocument
-                template={effectiveTemplate}
-                beritaAcara={liveMirrorBA}
-                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-              />
+              {pdfPreviewUrl ? (
+                <iframe
+                  src={pdfPreviewUrl}
+                  title="Preview PDF Resmi Berita Acara"
+                  className="w-full h-[78vh] rounded-2xl border border-slate-300 bg-white shadow-sm"
+                />
+              ) : (
+                <BeritaAcaraDocument
+                  template={effectiveTemplate}
+                  beritaAcara={liveMirrorBA}
+                  verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+                />
+              )}
             </div>
           ) : null}
         </div>

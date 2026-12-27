@@ -274,6 +274,24 @@ function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, height
   return true;
 }
 
+function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows) {
+  const found = body.findText(tagRegexStr);
+  if (!found) return false;
+  const el = found.getElement();
+  const parent = el.getParent();
+  const idx = parent.getType() === DocumentApp.ElementType.PARAGRAPH ? body.getChildIndex(parent) : -1;
+  el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
+  const tableData = [headers].concat(rows && rows.length > 0 ? rows : [headers.map(function () { return '-'; })]);
+  const table = idx >= 0 ? body.insertTable(idx + 1, tableData) : body.appendTable(tableData);
+  try {
+    const headerRow = table.getRow(0);
+    for (let c = 0; c < headerRow.getNumCells(); c++) {
+      headerRow.getCell(c).setBackgroundColor('#f1f5f9').editAsText().setBold(true);
+    }
+  } catch (e) {}
+  return true;
+}
+
 function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, replacements, extraOpts) {
   const templateFile = DriveApp.getFileById(templateDocId);
   const targetFolder = DriveApp.getFolderById(targetFolderId);
@@ -327,9 +345,42 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     } catch (e) {}
   }
 
+  // Sisipkan Tabel {{Data Presensi}} jika disediakan
+  if (Array.isArray(opts.peserta_rows)) {
+    try {
+      const pRows = opts.peserta_rows.map(function (r, idx) {
+        return [String(idx + 1), String(r.accountNo || '-'), String(r.nim || r.accountNo || '-'), String(r.fullName || '-'), String(r.status || '-')];
+      });
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Presensi\\s*\\}\\}', ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Keterangan'], pRows);
+    } catch (e) {}
+  }
+
+  // Sisipkan Tabel {{Data Tugas}} / {{Rekapitulasi Nilai}} jika disediakan
+  if (Array.isArray(opts.task_rows)) {
+    try {
+      const tRows = opts.task_rows.map(function (r, idx) {
+        return [
+          String(idx + 1),
+          String(r.accountNo || '-'),
+          String(r.nim || r.accountNo || '-'),
+          String(r.fullName || '-'),
+          String(r.bidangStudi || '-'),
+          String(r.statusLabel || '-'),
+          String(r.finalScore !== null && r.finalScore !== undefined ? r.finalScore : '-'),
+        ];
+      });
+      const headers = ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Bidang Studi', 'Status', 'Nilai Akhir'];
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows);
+      insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows);
+    } catch (e) {}
+  }
+
   doc.saveAndClose();
   const pdfBlob = copy.getAs(MimeType.PDF).setName(outputName + '.pdf');
   const pdfFile = targetFolder.createFile(pdfBlob);
+  try {
+    pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {}
 
   return {
     doc_id: copy.getId(),
@@ -337,6 +388,7 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     pdf_file_id: pdfFile.getId(),
     pdf_id: pdfFile.getId(),
     pdf_url: pdfFile.getUrl(),
+    preview_url: 'https://drive.google.com/file/d/' + pdfFile.getId() + '/preview',
   };
 }
 
@@ -727,6 +779,7 @@ function pullAllDatabase_() {
       status: r.status || 'published',
       fields: isArray ? parsedFields : (parsedFields.fields || []),
       gradingMode: isArray ? 'per_item' : (parsedFields.gradingMode || 'per_item'),
+      rubricEnabled: isArray ? true : (parsedFields.rubricEnabled !== false),
       rubric: isArray ? null : (parsedFields.rubric || null),
     };
   });
@@ -1103,11 +1156,20 @@ function doPost(e) {
         return jsonResponse_(true, 'Notifikasi email Berita Acara diproses', mailRes);
       }
       case 'ba.generateFromTemplate': {
+        const targetFolder = payload.ba_folder_id || getConfig_().rootFolderId;
         const out = generateBaFromGoogleDoc_(
           payload.template_doc_id,
-          payload.ba_folder_id,
+          targetFolder,
           payload.output_name || 'Berita_Acara',
-          payload.replacements || {}
+          payload.replacements || {},
+          {
+            signature_base64: payload.signature_base64 || '',
+            sig_width_px: payload.sig_width_px || 160,
+            sig_height_px: payload.sig_height_px || 72,
+            verification_url: payload.verification_url || '',
+            peserta_rows: payload.peserta_rows || null,
+            task_rows: payload.task_rows || null,
+          }
         );
         return jsonResponse_(true, 'Berita Acara PDF berhasil digenerate dari template Google Docs', out);
       }

@@ -64,6 +64,31 @@ export function AdminBACreate() {
   const [manualValues, setManualValues] = useState({});
   const [manualFiles, setManualFiles] = useState([]);
   const [signatureData, setSignatureData] = useState('');
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+  const [pdfGenerating, setPdfGenerating] = useState(false);
+
+  const handleGeneratePdfPreview = async () => {
+    if (!activeTemplate?.sourceDocId || !getGasUrl()) return;
+    setPdfGenerating(true);
+    try {
+      const res = await callGasApi('ba.generateFromTemplate', {
+        template_doc_id: activeTemplate.sourceDocId,
+        ba_folder_id: selectedInduksi?.baFolderId || '',
+        output_name: `Preview_BA_Manual_${selectedInduksi?.code || 'Induksi'}_${Date.now()}`,
+        replacements: manualTagMap,
+        signature_base64: signatureData || '',
+        sig_width_px: activeTemplate?.signatureConfig?.widthPx || 160,
+        sig_height_px: activeTemplate?.signatureConfig?.heightPx || 72,
+      });
+      if (res?.ok && res?.data?.preview_url) {
+        setPdfPreviewUrl(res.data.preview_url);
+      }
+    } catch {
+      // fallback ke preview dokumen di layar
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
 
   const [sigConfig] = useState(() => ({
     widthPx: 160,
@@ -482,7 +507,17 @@ export function AdminBACreate() {
             <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(3)}>
               Kembali ke Preview
             </Button>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTemplate?.sourceDocId && getGasUrl() ? (
+                <Button
+                  variant="secondary"
+                  icon={Eye}
+                  disabled={pdfGenerating}
+                  onClick={handleGeneratePdfPreview}
+                >
+                  {pdfGenerating ? 'Menyusun PDF Asli...' : 'Generate Preview PDF Asli'}
+                </Button>
+              ) : null}
               <Button variant="secondary" icon={Printer} onClick={() => window.print()}>
                 Cetak PDF
               </Button>
@@ -500,11 +535,19 @@ export function AdminBACreate() {
               />
             </div>
             <div className="xl:col-span-6 xl:sticky xl:top-4 max-h-[80vh] overflow-y-auto rounded-2xl">
-              <BeritaAcaraDocument
-                template={{ ...activeTemplate, extraFields: adminManualFields }}
-                beritaAcara={liveMirrorBA}
-                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-              />
+              {pdfPreviewUrl ? (
+                <iframe
+                  src={pdfPreviewUrl}
+                  title="Preview PDF Resmi Berita Acara"
+                  className="w-full h-[78vh] rounded-2xl border border-slate-300 bg-white shadow-sm"
+                />
+              ) : (
+                <BeritaAcaraDocument
+                  template={{ ...activeTemplate, extraFields: adminManualFields }}
+                  beritaAcara={liveMirrorBA}
+                  verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+                />
+              )}
             </div>
           </div>
         </div>
