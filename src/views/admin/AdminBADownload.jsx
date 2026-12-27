@@ -30,6 +30,30 @@ export function AdminBADownload() {
     [data.users]
   );
 
+  const resolveKelas = (ba) => {
+    if (ba?.autoSnapshot?.kelasName && ba.autoSnapshot.kelasName !== '-') {
+      return ba.autoSnapshot.kelasName;
+    }
+    const fasId =
+      ba?.facilitatorId ||
+      facilitators.find((f) => f.fullName === ba?.autoSnapshot?.facilitatorName)?.id;
+    if (!fasId) return '-';
+    const userMap = new Map(data.users.map((u) => [u.id, u]));
+    const kelasList = Array.from(
+      new Set(
+        data.plotting
+          .filter(
+            (p) =>
+              p.facilitatorId === fasId &&
+              (!ba.induksiId || p.induksiId === ba.induksiId)
+          )
+          .map((p) => (userMap.get(p.participantId)?.kelas || '').trim())
+          .filter(Boolean)
+      )
+    );
+    return kelasList.join(', ') || '-';
+  };
+
   const filtered = useMemo(() => {
     return data.beritaAcara.filter((ba) => {
       if (filterInduksi !== 'all' && ba.induksiId !== filterInduksi) return false;
@@ -44,12 +68,13 @@ export function AdminBADownload() {
       }
       if (query.trim()) {
         const q = query.trim().toLowerCase();
-        const hay = `${ba.docNumber} ${ba.autoSnapshot?.induksiCode} ${ba.autoSnapshot?.facilitatorName} ${ba.autoSnapshot?.ketuaKelasName}`.toLowerCase();
+        const kelasText = resolveKelas(ba);
+        const hay = `${ba.docNumber} ${ba.autoSnapshot?.induksiCode} ${ba.autoSnapshot?.facilitatorName} ${ba.autoSnapshot?.ketuaKelasName} ${ba.autoSnapshot?.bidangStudi} ${kelasText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [data.beritaAcara, filterInduksi, filterFasilitator, query, facilitators]);
+  }, [data.beritaAcara, data.plotting, data.users, filterInduksi, filterFasilitator, query, facilitators]);
 
   const toggleOne = (id) => {
     setSelectedIds((prev) =>
@@ -195,6 +220,7 @@ export function AdminBADownload() {
                   </th>
                   <th className="px-4 py-3 text-left">Nomor &amp; Sesi</th>
                   <th className="px-4 py-3 text-left">Dosen</th>
+                  <th className="px-4 py-3 text-left">Kelas</th>
                   <th className="px-4 py-3 text-left">Bidang Studi</th>
                   <th className="px-4 py-3 text-left">Tanggal Terbit (WIB)</th>
                   <th className="px-4 py-3 text-right">Unduh Satuan</th>
@@ -208,6 +234,7 @@ export function AdminBADownload() {
                   const displayDocNum = ba.docNumber || `BA (${ba.id?.slice(-6) || '-'})`;
                   const displayIndCode = ba.autoSnapshot?.induksiCode || induksiObj?.code || '-';
                   const displayDosen = ba.autoSnapshot?.facilitatorName || fasObj?.fullName || '-';
+                  const displayKelas = resolveKelas(ba);
                   const displayBidang = ba.autoSnapshot?.bidangStudi || '-';
                   return (
                     <tr key={ba.id} className={checked ? 'bg-brand-50/40' : 'hover:bg-slate-50/70'}>
@@ -230,6 +257,9 @@ export function AdminBADownload() {
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold text-slate-800">
                         {displayDosen}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-semibold text-brand-700">
+                        {displayKelas}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         {displayBidang}
