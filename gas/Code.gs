@@ -112,6 +112,35 @@ function initializeSheets() {
   return updateSheets();
 }
 
+/**
+ * Trigger otomatis saat Google Spreadsheet dibuka: memunculkan menu "Web Induksi PPG"
+ * agar Admin bisa langsung memperbarui struktur atau me-reset seluruh data dari Sheet.
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Web Induksi PPG')
+    .addItem('🔄 Perbarui Struktur Sheet (Aman)', 'updateSheets')
+    .addSeparator()
+    .addItem('🗑️ Reset Seluruh Data Database', 'resetDatabaseFromSheet')
+    .addToUi();
+}
+
+function resetDatabaseFromSheet() {
+  const ui = SpreadsheetApp.getUi();
+  const res = ui.alert(
+    'Konfirmasi Reset Database',
+    'Seluruh data di sheet Users, Induksi, Plotting, Attendance, Assignments, Submissions, StudiKasusBank, StudiKasusSchedule, dan BeritaAcara akan dihapus (header tetap aman).\n\nLanjutkan reset?',
+    ui.ButtonSet.YES_NO
+  );
+  if (res !== ui.Button.YES) return;
+  const out = resetAllDatabase_(null);
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    'Reset selesai: ' + out.clearedSheets + ' sheet dibersihkan.',
+    'Web Induksi PPG',
+    5
+  );
+}
+
 function nowWibIso_() {
   return Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
 }
@@ -231,42 +260,83 @@ function pullParticipantsFromWos_(baseUrl, endpointPath) {
   return JSON.parse(text);
 }
 
-function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, replacements) {
+function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, heightPx) {
+  const found = body.findText(tagRegexStr);
+  if (!found || !imageBlob) return false;
+  const el = found.getElement();
+  const parent = el.getParent();
+  el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
+  if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
+    const img = parent.asParagraph().insertInlineImage(0, imageBlob);
+    if (widthPx) img.setWidth(widthPx);
+    if (heightPx) img.setHeight(heightPx);
+  }
+  return true;
+}
+
+function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, replacements, extraOpts) {
   const templateFile = DriveApp.getFileById(templateDocId);
   const targetFolder = DriveApp.getFolderById(targetFolderId);
   const copy = templateFile.makeCopy(outputName, targetFolder);
   const doc = DocumentApp.openById(copy.getId());
   const body = doc.getBody();
+  const header = doc.getHeader();
+  const footer = doc.getFooter();
+
+  const sections = [body];
+  if (header) sections.push(header);
+  if (footer) sections.push(footer);
 
   Object.keys(replacements || {}).forEach(function (key) {
-    const val = replacements[key] === undefined || replacements[key] === null ? '-' : String(replacements[key]);
-    body.replaceText('\\{\\{\\s*' + key + '\\s*\\}\\}', val);
+    const val =
+      replacements[key] === undefined || replacements[key] === null ? '-' : String(replacements[key]);
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = '\\{\\{\\s*' + escapedKey + '\\s*\\}\\}';
+    sections.forEach(function (sec) {
+      sec.replaceText(pattern, val);
+    });
   });
+
+  // Sisipkan gambar Tanda Tangan sesuai ukuran custom jika ada placeholder {{TTD}} / {{Tanda Tangan}}
+  const opts = extraOpts || {};
+  if (opts.signature_base64 && String(opts.signature_base64).indexOf('base64,') >= 0) {
+    try {
+      const b64 = String(opts.signature_base64).split('base64,')[1];
+      const sigBlob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', 'ttd.png');
+      const w = Number(opts.sig_width_px) || 160;
+      const h = Number(opts.sig_height_px) || 72;
+      if (!insertImageAtPlaceholder_(body, '\\{\\{\\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\\s*\\}\\}', sigBlob, w, h)) {
+        const p = body.appendParagraph('');
+        const img = p.appendInlineImage(sigBlob);
+        img.setWidth(w);
+        img.setHeight(h);
+      }
+    } catch (e) {}
+  }
+
+  // Sisipkan QR Code jika ada {{QR Code}}
+  if (opts.verification_url) {
+    try {
+      const qrRes = UrlFetchApp.fetch(
+        'https://quickchart.io/qr?size=140&text=' + encodeURIComponent(opts.verification_url),
+        { muteHttpExceptions: true }
+      );
+      if (qrRes.getResponseCode() === 200) {
+        insertImageAtPlaceholder_(body, '\\{\\{\\s*QR Code\\s*\\}\\}', qrRes.getBlob(), 90, 90);
+      }
+    } catch (e) {}
+  }
 
   doc.saveAndClose();
   const pdfBlob = copy.getAs(MimeType.PDF).setName(outputName + '.pdf');
   const pdfFile = targetFolder.createFile(pdfBlob);
 
-  if (replacements && replacements.facilitator_email) {
-    MailApp.sendEmail({
-      to: replacements.facilitator_email,
-      subject: '[Web Induksi] Berita Acara Terbit — ' + (replacements.nama_induksi || outputName),
-      htmlBody:
-        '<p>Yth. <b>' +
-        (replacements.nama_fasilitator || 'Fasilitator') +
-        '</b>,</p>' +
-        '<p>Berita Acara kegiatan <b>' +
-        (replacements.nama_induksi || '-') +
-        '</b> telah diterbitkan.</p><p>File PDF terlampir.</p>',
-      attachments: [pdfBlob],
-    });
-  }
-
   return {
     doc_id: copy.getId(),
+    doc_url: copy.getUrl(),
+    pdf_file_id: pdfFile.getId(),
     pdf_id: pdfFile.getId(),
     pdf_url: pdfFile.getUrl(),
-    emailed_to: (replacements && replacements.facilitator_email) || null,
   };
 }
 
@@ -447,6 +517,7 @@ function upsertBatchRows_(sheetName, keyCol, records) {
     sheet.getRange(appendStart, 1, toAppend.length, headers.length).setValues(toAppend);
   }
 
+  invalidateDbCache_();
   return { count: list.length, updated: updated, inserted: toAppend.length };
 }
 
@@ -471,6 +542,7 @@ function deleteSheetRowsByCol_(sheetName, colName, matchValue) {
       deleted++;
     }
   }
+  if (deleted > 0) invalidateDbCache_();
   return deleted;
 }
 
@@ -500,7 +572,63 @@ function upsertUsersBatch_(usersArray) {
   return upsertBatchRows_('Users', 'id', records);
 }
 
+function cacheGetJson_(key) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const meta = cache.get(key + '_meta');
+    if (meta) {
+      const count = Number(meta);
+      const keys = [];
+      for (let i = 0; i < count; i++) keys.push(key + '_' + i);
+      const parts = cache.getAll(keys);
+      let joined = '';
+      for (let i = 0; i < count; i++) {
+        if (!parts[key + '_' + i]) return null;
+        joined += parts[key + '_' + i];
+      }
+      return JSON.parse(joined);
+    }
+    const raw = cache.get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function cachePutJson_(key, obj, ttlSec) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const str = JSON.stringify(obj);
+    const chunkSize = 85000;
+    const ttl = ttlSec || 90;
+    if (str.length <= chunkSize) {
+      cache.put(key, str, ttl);
+      return;
+    }
+    const count = Math.ceil(str.length / chunkSize);
+    if (count > 8) return; // Batas aman cache
+    const map = {};
+    map[key + '_meta'] = String(count);
+    for (let i = 0; i < count; i++) {
+      map[key + '_' + i] = str.slice(i * chunkSize, (i + 1) * chunkSize);
+    }
+    cache.putAll(map, ttl);
+  } catch (e) {}
+}
+
+function invalidateDbCache_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    const keys = ['db_pull_all_v1', 'db_pull_all_v1_meta'];
+    for (let i = 0; i < 8; i++) keys.push('db_pull_all_v1_' + i);
+    cache.removeAll(keys);
+  } catch (e) {}
+}
+
 function pullAllDatabase_() {
+  const cached = cacheGetJson_('db_pull_all_v1');
+  if (cached) return cached;
+
   const safeParse = function (str, fallback) {
     try {
       return str ? JSON.parse(str) : fallback;
@@ -673,7 +801,7 @@ function pullAllDatabase_() {
   const driveBaTemplate = readDriveJsonSetting_('baTemplate');
   const driveBaByInduksi = readDriveJsonSetting_('baTemplatesByInduksi');
 
-  return {
+  const snapshot = {
     users: users,
     induksiList: induksiList,
     plotting: plotting,
@@ -688,6 +816,8 @@ function pullAllDatabase_() {
     baTemplate: driveBaTemplate || settingsMap.baTemplate || null,
     baTemplatesByInduksi: driveBaByInduksi || settingsMap.baTemplatesByInduksi || null,
   };
+  cachePutJson_('db_pull_all_v1', snapshot, 90);
+  return snapshot;
 }
 
 function readGoogleDocTemplate_(docId) {
@@ -734,22 +864,34 @@ function saveDriveJsonSetting_(key, valueObj) {
   } else {
     folder.createFile(fileName, jsonStr, MimeType.PLAIN_TEXT);
   }
+  try {
+    CacheService.getScriptCache().remove('drive_setting_' + key);
+  } catch (e) {}
+  invalidateDbCache_();
 }
 
 function readDriveJsonSetting_(key) {
   try {
+    const cache = CacheService.getScriptCache();
+    const cached = cache.get('drive_setting_' + key);
+    if (cached) return JSON.parse(cached);
     const rootId = getConfig_().rootFolderId;
     if (!rootId || !key) return null;
     const folder = DriveApp.getFolderById(rootId);
     const iter = folder.getFilesByName('_web_induksi_' + key + '.json');
     if (!iter.hasNext()) return null;
-    return JSON.parse(iter.next().getBlob().getDataAsString() || 'null');
+    const raw = iter.next().getBlob().getDataAsString() || 'null';
+    if (raw.length < 90000) {
+      try { cache.put('drive_setting_' + key, raw, 300); } catch (e) {}
+    }
+    return JSON.parse(raw);
   } catch (e) {
     return null;
   }
 }
 
 function resetAllDatabase_(keepAdminUser) {
+  invalidateDbCache_();
   const ss = getSpreadsheet_();
   const sheetsToClear = [
     'Users',
@@ -766,7 +908,9 @@ function resetAllDatabase_(keepAdminUser) {
   sheetsToClear.forEach(function (name) {
     const sheet = ss.getSheetByName(name);
     if (sheet && sheet.getLastRow() >= 2) {
-      sheet.deleteRows(2, sheet.getLastRow() - 1);
+      const numRows = sheet.getLastRow() - 1;
+      const numCols = Math.max(sheet.getLastColumn(), 1);
+      sheet.getRange(2, 1, numRows, numCols).clearContent();
       clearedCount++;
     }
   });
@@ -798,12 +942,19 @@ function sendBaEmailNotification_(payload) {
   let pdfUrl = payload.pdf_url || '';
   try {
     const safeName = ('BA_' + (payload.induksi_code || 'Induksi') + '_' + docNum).replace(/[^a-zA-Z0-9_-]+/g, '_');
-    if (payload.template_doc_id && payload.ba_folder_id) {
+    if (payload.template_doc_id && (payload.ba_folder_id || getConfig_().rootFolderId)) {
+      const targetFolder = payload.ba_folder_id || getConfig_().rootFolderId;
       const gen = generateBaFromGoogleDoc_(
         payload.template_doc_id,
-        payload.ba_folder_id,
+        targetFolder,
         safeName,
-        payload.replacements || {}
+        payload.replacements || {},
+        {
+          signature_base64: payload.signature_base64 || '',
+          sig_width_px: payload.sig_width_px || 160,
+          sig_height_px: payload.sig_height_px || 72,
+          verification_url: payload.verification_url || '',
+        }
       );
       pdfUrl = gen.pdf_url || pdfUrl;
       pdfBlob = DriveApp.getFileById(gen.pdf_file_id).getBlob();

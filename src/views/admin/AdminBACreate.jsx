@@ -250,6 +250,7 @@ export function AdminBACreate() {
       manualFiles,
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
+      replacements: manualTagMap,
       renderedText: renderTemplateString(activeTemplate.rawContent || '', manualTagMap),
     });
     setBaStep(1);
@@ -490,16 +491,22 @@ export function AdminBACreate() {
               </Button>
             </div>
           </div>
-          <SignaturePad
-            value={signatureData}
-            onChange={setSignatureData}
-            label="Tanda Tangan Berita Acara (Behind Text)"
-          />
-          <BeritaAcaraDocument
-            template={{ ...activeTemplate, extraFields: adminManualFields }}
-            beritaAcara={liveMirrorBA}
-            verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
-          />
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <div className="xl:col-span-6 space-y-4">
+              <SignaturePad
+                value={signatureData}
+                onChange={setSignatureData}
+                label="Tanda Tangan Berita Acara (Behind Text)"
+              />
+            </div>
+            <div className="xl:col-span-6 xl:sticky xl:top-4 max-h-[80vh] overflow-y-auto rounded-2xl">
+              <BeritaAcaraDocument
+                template={{ ...activeTemplate, extraFields: adminManualFields }}
+                beritaAcara={liveMirrorBA}
+                verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+              />
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

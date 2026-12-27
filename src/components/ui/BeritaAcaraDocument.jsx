@@ -259,9 +259,10 @@ export function BeritaAcaraDocument({
   // Jika Admin sudah mengunggah/menggenerate template HTML asli (.docx / Google Docs), render layout aslinya!
   if (template.rawHtml && template.rawHtml.trim()) {
     const segments = template.rawHtml.split(
-      /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code)\s*\}\})/gi
+      /(\{\{\s*(?:Data Presensi|Data Tugas|Rekapitulasi Nilai|QR Code|TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\})/gi
     );
     const hasQrInTemplate = /\{\{\s*QR Code\s*\}\}/i.test(template.rawHtml);
+    const hasTtdInTemplate = /\{\{\s*(?:TTD|Tanda Tangan|TTD Dosen|TTD Fasilitator)\s*\}\}/i.test(template.rawHtml);
 
     return (
       <div className="print-only-area bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-slate-900 space-y-4">
@@ -279,6 +280,31 @@ export function BeritaAcaraDocument({
           if (/^\{\{\s*qr code\s*\}\}$/.test(lower)) {
             return <React.Fragment key={i}>{renderQrBlock()}</React.Fragment>;
           }
+          if (/^\{\{\s*(?:ttd|tanda tangan|ttd dosen|ttd fasilitator)\s*\}\}$/.test(lower)) {
+            return (
+              <div key={i} className="inline-flex items-center justify-center my-1">
+                {sigImg ? (
+                  <img
+                    src={sigImg}
+                    alt="Tanda Tangan Dosen"
+                    className="object-contain mix-blend-multiply"
+                    style={{
+                      width: `${sigCfg.widthPx}px`,
+                      height: `${sigCfg.heightPx}px`,
+                      opacity: (sigCfg.opacity ?? 92) / 100,
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="flex items-center justify-center border border-dashed border-slate-300 rounded-lg text-[10px] font-mono text-slate-400"
+                    style={{ width: `${sigCfg.widthPx}px`, height: `${Math.min(sigCfg.heightPx, 80)}px` }}
+                  >
+                    TTD Dosen
+                  </div>
+                )}
+              </div>
+            );
+          }
           const renderedHtml = renderTemplateString(seg, fullValueMap);
           if (!renderedHtml.trim()) return null;
           return (
@@ -290,10 +316,12 @@ export function BeritaAcaraDocument({
           );
         })}
 
-        <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
-          {!hasQrInTemplate ? renderQrBlock() : <div />}
-          {renderSignatureBox()}
-        </div>
+        {(!hasQrInTemplate || !hasTtdInTemplate) && (
+          <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
+            {!hasQrInTemplate ? renderQrBlock() : <div />}
+            {!hasTtdInTemplate ? renderSignatureBox() : <div />}
+          </div>
+        )}
       </div>
     );
   }

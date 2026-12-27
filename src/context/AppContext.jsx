@@ -107,6 +107,12 @@ export function AppProvider({ children }) {
               studiKasusBank: res.data.studiKasusBank || [],
               studiKasusSchedules: res.data.studiKasusSchedules || [],
               beritaAcara: res.data.beritaAcara || [],
+              emailOutbox:
+                (res.data.beritaAcara || []).length === 0
+                  ? []
+                  : (prev.emailOutbox || []).filter((e) =>
+                      (res.data.beritaAcara || []).some((b) => b.id === e.baId)
+                    ),
               siteSettings: res.data.siteSettings
                 ? { ...(prev.siteSettings || SEED_DATA.siteSettings), ...res.data.siteSettings }
                 : prev.siteSettings,
@@ -1578,14 +1584,17 @@ export function AppProvider({ children }) {
           recipientName,
           recipientEmail: recipientEmail || '(email fasilitator belum diisi)',
           subject: `[Web Induksi] Berita Acara Terbit — ${saved.autoSnapshot?.induksiCode || ''} (${saved.docNumber})`,
-          reporterRole: saved.reporterRole || 'Fasilitator',
+          reporterRole: saved.reporterRole || 'Dosen',
           reporterName: saved.autoSnapshot?.reporterName || '-',
           sentAt: now,
           status: recipientEmail ? 'sent' : 'no_email',
         };
 
-        // Jika backend GAS terhubung, kirim email asli ke email Fasilitator yang bersangkutan
+        // Jika backend GAS terhubung, kirim email asli ke email Dosen yang bersangkutan
         if (getGasUrl() && recipientEmail) {
+          const origin = typeof window !== 'undefined' ? window.location.origin : '';
+          const baseVerify = prev.siteSettings?.verificationBaseUrl?.trim() || `${origin}/?verify=`;
+          const verifyUrl = `${baseVerify}${baseVerify.includes('?') && !baseVerify.endsWith('=') ? '&verify=' : ''}${encodeURIComponent(saved.docNumber || '')}`;
           callGasApi('ba.sendEmailNotification', {
             recipient_email: recipientEmail,
             recipient_name: recipientName,
@@ -1602,6 +1611,11 @@ export function AppProvider({ children }) {
             recording_folder_url: saved.autoSnapshot?.recordingFolderUrl || '',
             template_doc_id: saved.templateSnapshot?.sourceDocId || '',
             ba_folder_id: saved.autoSnapshot?.baFolderId || '',
+            replacements: saved.replacements || {},
+            signature_base64: saved.facilitatorSignature || '',
+            sig_width_px: saved.signatureConfig?.widthPx || 160,
+            sig_height_px: saved.signatureConfig?.heightPx || 72,
+            verification_url: verifyUrl,
           }).catch(() => {
             // Abaikan error jaringan agar penyimpanan lokal tetap aman
           });
@@ -1633,7 +1647,7 @@ export function AppProvider({ children }) {
       });
 
       pushToast(
-        'Berita Acara terbit, diarsipkan ke Drive & notifikasi dikirim ke email Fasilitator.',
+        'Berita Acara terbit, diarsipkan ke Drive & notifikasi dikirim ke email Dosen.',
         'success'
       );
       return saved;

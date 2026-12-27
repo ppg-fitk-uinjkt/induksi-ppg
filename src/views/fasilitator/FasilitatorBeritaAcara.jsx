@@ -338,6 +338,7 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       manualFiles,
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
+      replacements: valueMap,
       renderedText: renderTemplateString(effectiveTemplate.rawContent || '', valueMap),
     });
     setBaStep(1);
@@ -483,58 +484,6 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                 </div>
               </div>
 
-              {/* Input Pelaksanaan oleh Dosen: Hari, Tanggal, Waktu, Durasi */}
-              <Card className="space-y-3" padding="p-4 sm:p-5">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                  Waktu &amp; Tanggal Pelaksanaan (Diisi Dosen)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-600">
-                      Tanggal Pelaksanaan Lengkap
-                    </label>
-                    <input
-                      type="date"
-                      value={execDate}
-                      onChange={(e) => setExecDate(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-600">Waktu Pelaksanaan</label>
-                    <input
-                      type="text"
-                      value={execTime}
-                      onChange={(e) => setExecTime(e.target.value)}
-                      placeholder="08:00 - 16:00 WIB"
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-600">Durasi</label>
-                    <input
-                      type="text"
-                      value={execDuration}
-                      onChange={(e) => setExecDuration(e.target.value)}
-                      placeholder="8 Jam / 120 Menit"
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                    />
-                  </div>
-                </div>
-                {(() => {
-                  const split = getInduksiScheduleParts(effectiveSignedIso);
-                  return (
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-600">
-                      <span className="font-bold text-brand-700">Auto-Split Sistem:</span>
-                      <Badge tone="neutral">Hari: {split.hari}</Badge>
-                      <Badge tone="neutral">Tanggal: {split.tanggal}</Badge>
-                      <Badge tone="neutral">Bulan: {split.bulan}</Badge>
-                      <Badge tone="neutral">Tahun: {split.tahun}</Badge>
-                    </div>
-                  );
-                })()}
-              </Card>
-
               <DynamicFormRenderer
                 fields={effectiveTemplate.extraFields}
                 values={manualValues}
@@ -577,91 +526,102 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                   Preview Akhir (Dengan TTD) →
                 </Button>
               </div>
-              <SignaturePad
-                value={signatureData}
-                onChange={setSignatureData}
-                label="Tanda Tangan Dosen (Behind Text)"
-              />
-              <Card padding="p-4" className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-extrabold text-slate-800">
-                    Penyesuaian Ukuran TTD di Kotak
-                  </p>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(sigConfig.behindText)}
-                      onChange={(e) =>
-                        setSigConfig((prev) => ({ ...prev, behindText: e.target.checked }))
-                      }
-                      className="accent-brand-600 w-4 h-4 rounded"
-                    />
-                    Behind Text
-                  </label>
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                <div className="xl:col-span-6 space-y-4">
+                  <SignaturePad
+                    value={signatureData}
+                    onChange={setSignatureData}
+                    label="Tanda Tangan Dosen (Behind Text)"
+                  />
+                  <Card padding="p-4" className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-extrabold text-slate-800">
+                        Penyesuaian Ukuran TTD di Kotak
+                      </p>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(sigConfig.behindText)}
+                          onChange={(e) =>
+                            setSigConfig((prev) => ({ ...prev, behindText: e.target.checked }))
+                          }
+                          className="accent-brand-600 w-4 h-4 rounded"
+                        />
+                        Behind Text
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-600">
+                          Lebar: <strong className="tabular-nums">{sigConfig.widthPx}px</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={80}
+                          max={280}
+                          value={sigConfig.widthPx}
+                          onChange={(e) =>
+                            setSigConfig((prev) => ({ ...prev, widthPx: Number(e.target.value) }))
+                          }
+                          className="w-full accent-brand-600"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-600">
+                          Tinggi: <strong className="tabular-nums">{sigConfig.heightPx}px</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={36}
+                          max={140}
+                          value={sigConfig.heightPx}
+                          onChange={(e) =>
+                            setSigConfig((prev) => ({ ...prev, heightPx: Number(e.target.value) }))
+                          }
+                          className="w-full accent-brand-600"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-600">
+                          Posisi Y: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={-16}
+                          max={60}
+                          value={sigConfig.offsetY}
+                          onChange={(e) =>
+                            setSigConfig((prev) => ({ ...prev, offsetY: Number(e.target.value) }))
+                          }
+                          className="w-full accent-brand-600"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-600">
+                          Opasitas: <strong className="tabular-nums">{sigConfig.opacity}%</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={40}
+                          max={100}
+                          value={sigConfig.opacity}
+                          onChange={(e) =>
+                            setSigConfig((prev) => ({ ...prev, opacity: Number(e.target.value) }))
+                          }
+                          className="w-full accent-brand-600"
+                        />
+                      </label>
+                    </div>
+                  </Card>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-600">
-                      Lebar: <strong className="tabular-nums">{sigConfig.widthPx}px</strong>
-                    </span>
-                    <input
-                      type="range"
-                      min={80}
-                      max={280}
-                      value={sigConfig.widthPx}
-                      onChange={(e) =>
-                        setSigConfig((prev) => ({ ...prev, widthPx: Number(e.target.value) }))
-                      }
-                      className="w-full accent-brand-600"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-600">
-                      Tinggi: <strong className="tabular-nums">{sigConfig.heightPx}px</strong>
-                    </span>
-                    <input
-                      type="range"
-                      min={36}
-                      max={140}
-                      value={sigConfig.heightPx}
-                      onChange={(e) =>
-                        setSigConfig((prev) => ({ ...prev, heightPx: Number(e.target.value) }))
-                      }
-                      className="w-full accent-brand-600"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-600">
-                      Posisi Y: <strong className="tabular-nums">{sigConfig.offsetY}px</strong>
-                    </span>
-                    <input
-                      type="range"
-                      min={-16}
-                      max={60}
-                      value={sigConfig.offsetY}
-                      onChange={(e) =>
-                        setSigConfig((prev) => ({ ...prev, offsetY: Number(e.target.value) }))
-                      }
-                      className="w-full accent-brand-600"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-600">
-                      Opasitas: <strong className="tabular-nums">{sigConfig.opacity}%</strong>
-                    </span>
-                    <input
-                      type="range"
-                      min={40}
-                      max={100}
-                      value={sigConfig.opacity}
-                      onChange={(e) =>
-                        setSigConfig((prev) => ({ ...prev, opacity: Number(e.target.value) }))
-                      }
-                      className="w-full accent-brand-600"
-                    />
-                  </label>
+                <div className="xl:col-span-6 xl:sticky xl:top-4 max-h-[80vh] overflow-y-auto rounded-2xl">
+                  <BeritaAcaraDocument
+                    template={effectiveTemplate}
+                    beritaAcara={liveMirrorBA}
+                    verificationBaseUrl={data.siteSettings?.verificationBaseUrl}
+                  />
                 </div>
-              </Card>
+              </div>
             </div>
           ) : null}
 
