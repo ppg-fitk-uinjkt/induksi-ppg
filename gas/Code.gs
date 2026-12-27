@@ -394,6 +394,44 @@ function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt
   return true;
 }
 
+function enableRepeatTableHeaders_(docId) {
+  try {
+    const token = ScriptApp.getOAuthToken();
+    const docRes = UrlFetchApp.fetch(
+      'https://docs.googleapis.com/v1/documents/' + docId + '?fields=body.content(startIndex,table(rows,columns))',
+      {
+        headers: { Authorization: 'Bearer ' + token },
+        muteHttpExceptions: true,
+      }
+    );
+    if (docRes.getResponseCode() !== 200) return;
+    const docJson = JSON.parse(docRes.getContentText() || '{}');
+    const content = (docJson.body && docJson.body.content) || [];
+    const requests = [];
+    content.forEach(function (el) {
+      if (el.table && el.startIndex !== undefined && el.table.rows >= 2 && el.table.columns >= 4) {
+        requests.push({
+          updateTableRowStyle: {
+            tableStartLocation: { index: el.startIndex },
+            rowIndices: [0],
+            tableRowStyle: { tableHeader: true, preventOverflow: true },
+            fields: 'tableHeader,preventOverflow',
+          },
+        });
+      }
+    });
+    if (requests.length > 0) {
+      UrlFetchApp.fetch('https://docs.googleapis.com/v1/documents/' + docId + ':batchUpdate', {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + token },
+        payload: JSON.stringify({ requests: requests }),
+        muteHttpExceptions: true,
+      });
+    }
+  } catch (e) {}
+}
+
 function copyGoogleDocFromTemplate_(templateDocId, targetFolder, outputName) {
   try {
     const templateFile = DriveApp.getFileById(templateDocId);
@@ -687,6 +725,9 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
   }
 
   doc.saveAndClose();
+  if (!isSigOnly) {
+    enableRepeatTableHeaders_(copy.getId());
+  }
   const pdfBlob = copy.getAs(MimeType.PDF).setName(outputName + '.pdf');
   const pdfFile = targetFolder.createFile(pdfBlob);
   try {
