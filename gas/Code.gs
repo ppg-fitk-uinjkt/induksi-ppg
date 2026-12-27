@@ -622,6 +622,29 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
         insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
       } catch (e) {}
     }
+    // Mitigasi agar redaksi penutup ("Demikian Berita Acara...") s/d tanda tangan & nama tidak terpisah beda halaman
+    try {
+      const closingFound = body.findText('Demikian Berita Acara');
+      if (closingFound) {
+        let node = closingFound.getElement();
+        while (node && node.getParent() && node.getParent().getType() !== DocumentApp.ElementType.BODY_SECTION) {
+          node = node.getParent();
+        }
+        if (node && node.getParent() && node.getParent().getType() === DocumentApp.ElementType.BODY_SECTION) {
+          const closingIdx = body.getChildIndex(node);
+          if (closingIdx > 0) {
+            const prevChild = body.getChild(closingIdx - 1);
+            const hasPrevBreak =
+              prevChild.getType() === DocumentApp.ElementType.PAGE_BREAK ||
+              (prevChild.getType() === DocumentApp.ElementType.PARAGRAPH &&
+                prevChild.asParagraph().findElement(DocumentApp.ElementType.PAGE_BREAK) !== null);
+            if (!hasPrevBreak) {
+              body.insertPageBreak(closingIdx);
+            }
+          }
+        }
+      }
+    } catch (e) {}
   }
 
   doc.saveAndClose();
