@@ -743,13 +743,19 @@ export function AppProvider({ children }) {
             .filter(Boolean);
 
           const folderByPlotId = new Map();
-          const CHUNK_SIZE = 25;
+          const CHUNK_SIZE = 150;
+          const chunkReqs = [];
           for (let i = 0; i < items.length; i += CHUNK_SIZE) {
             const chunk = items.slice(i, i + CHUNK_SIZE);
-            const pRes = await callGasApi('plotting.ensureFoldersBatch', {
-              tasks_folder_id: enriched.tasksFolderId,
-              items: chunk,
-            });
+            chunkReqs.push(
+              callGasApi('plotting.ensureFoldersBatch', {
+                tasks_folder_id: enriched.tasksFolderId,
+                items: chunk,
+              })
+            );
+          }
+          const chunkResults = await Promise.all(chunkReqs);
+          chunkResults.forEach((pRes) => {
             if (pRes?.ok && Array.isArray(pRes?.data?.folders)) {
               pRes.data.folders.forEach((f) => {
                 if (f.id && f.participant_folder_id) {
@@ -757,7 +763,7 @@ export function AppProvider({ children }) {
                 }
               });
             }
-          }
+          });
 
           if (folderByPlotId.size > 0) {
             const updatedPlots = plotsToProvision.map((p) => ({

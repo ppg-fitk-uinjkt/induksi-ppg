@@ -162,33 +162,118 @@ function shareFolderView_(folder) {
   return folder;
 }
 
+function listChildFoldersMap_(parentFolder) {
+  const map = {};
+  const byId = {};
+  const iter = parentFolder.getFolders();
+  while (iter.hasNext()) {
+    const f = iter.next();
+    if (!f.isTrashed()) {
+      const info = { id: f.getId(), url: f.getUrl(), name: f.getName(), folder: f };
+      map[f.getName()] = info;
+      byId[info.id] = info;
+    }
+  }
+  return { byName: map, byId: byId };
+}
+
+function createFoldersBatchParallel_(specs) {
+  // specs: [{ parentId, name, meta }]
+  if (!specs || specs.length === 0) return [];
+  const token = ScriptApp.getOAuthToken();
+  const out = [];
+  const BATCH = 40;
+  for (let i = 0; i < specs.length; i += BATCH) {
+    const slice = specs.slice(i, i + BATCH);
+    const reqs = slice.map(function (sp) {
+      return {
+        url: 'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink',
+        method: 'post',
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + token },
+        payload: JSON.stringify({
+          name: sp.name,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [sp.parentId],
+        }),
+        muteHttpExceptions: true,
+      };
+    });
+    const responses = UrlFetchApp.fetchAll(reqs);
+    responses.forEach(function (res, idx) {
+      const sp = slice[idx];
+      if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) {
+        const parsed = JSON.parse(res.getContentText());
+        out.push({
+          id: parsed.id,
+          name: parsed.name || sp.name,
+          url: parsed.webViewLink || ('https://drive.google.com/drive/folders/' + parsed.id),
+          meta: sp.meta,
+        });
+      } else {
+        const fallback = DriveApp.getFolderById(sp.parentId).createFolder(sp.name);
+        out.push({
+          id: fallback.getId(),
+          name: fallback.getName(),
+          url: fallback.getUrl(),
+          meta: sp.meta,
+        });
+      }
+    });
+  }
+  return out;
+}
+
 function ensureInduksiFolders_(induksiCode, induksiTitle, classesList) {
   const root = DriveApp.getFolderById(getConfig_().rootFolderId);
   const folderName = induksiCode + ' - ' + induksiTitle;
   const sessionFolder = shareFolderView_(getOrCreateFolder_(root, folderName));
-  const adminFolder = getOrCreateFolder_(sessionFolder, '01_Administrasi');
-  const absensiFolder = getOrCreateFolder_(sessionFolder, '02_Absensi');
+  getOrCreateFolder_(sessionFolder, '01_Administrasi');
+  getOrCreateFolder_(sessionFolder, '02_Absensi');
   const tasksFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '03_Tugas_Mahasiswa'));
   const baFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '04_Berita_Acara'));
   const docsFolder = shareFolderView_(getOrCreateFolder_(sessionFolder, '05_Lampiran_&_Dokumentasi'));
 
-  const classes = Array.isArray(classesList) ? classesList : [];
-  // Hanya Tugas (03_Tugas_Mahasiswa) & Rekaman (05_Lampiran_&_Dokumentasi) yang memiliki subfolder per kelas.
-  // 04_Berita_Acara hanya 1 folder langsung berisi file PDF (tanpa subfolder kelas).
+  const classes = Array.from(
+    new Set(
+      (Array.isArray(classesList) ? classesList : [])
+        .map(function (c) { return String(c || '').trim(); })
+        .filter(Boolean)
+    )
+  );
+
+  // Indeks folder kelas yang sudah ada dalam 1x pass & buat yang kurang secara paralel
+  const existingTaskMap = listChildFoldersMap_(tasksFolder).byName;
+  const existingDocMap = listChildFoldersMap_(docsFolder).byName;
+  const toCreate = [];
+  classes.forEach(function (cleanKelas) {
+    if (!existingTaskMap[cleanKelas]) {
+      toCreate.push({ parentId: tasksFolder.getId(), name: cleanKelas, meta: { kind: 'task', kelas: cleanKelas } });
+    }
+    if (!existingDocMap[cleanKelas]) {
+      toCreate.push({ parentId: docsFolder.getId(), name: cleanKelas, meta: { kind: 'rec', kelas: cleanKelas } });
+    }
+  });
+  if (toCreate.length > 0) {
+    const created = createFoldersBatchParallel_(toCreate);
+    created.forEach(function (c) {
+      if (c.meta.kind === 'task') existingTaskMap[c.meta.kelas] = c;
+      else existingDocMap[c.meta.kelas] = c;
+    });
+  }
+
   const kelasTaskUrls = {};
   const kelasRecordingUrls = {};
   const kelasFolders = [];
-  classes.forEach(function (kelasName) {
-    const cleanKelas = String(kelasName || '').trim();
-    if (!cleanKelas) return;
-    const tSub = shareFolderView_(getOrCreateFolder_(tasksFolder, cleanKelas));
-    const rSub = shareFolderView_(getOrCreateFolder_(docsFolder, cleanKelas));
-    const tId = tSub.getId();
-    const tUrl = tSub.getUrl();
-    const rId = rSub.getId();
-    const rUrl = rSub.getUrl();
-    kelasTaskUrls[cleanKelas] = tUrl;
-    kelasRecordingUrls[cleanKelas] = rUrl;
+  classes.forEach(function (cleanKelas) {
+    const tInfo = existingTaskMap[cleanKelas];
+    const rInfo = existingDocMap[cleanKelas];
+    const tId = tInfo ? tInfo.id : '';
+    const tUrl = tInfo ? tInfo.url : '';
+    const rId = rInfo ? rInfo.id : '';
+    const rUrl = rInfo ? rInfo.url : '';
+    if (tUrl) kelasTaskUrls[cleanKelas] = tUrl;
+    if (rUrl) kelasRecordingUrls[cleanKelas] = rUrl;
     kelasFolders.push({
       kelas: cleanKelas,
       task_folder_id: tId,
@@ -228,44 +313,85 @@ function ensurePlottingFoldersBatch_(payload) {
   }
   const tasksFolder = DriveApp.getFolderById(tasksFolderId);
   const items = payload.items || [];
-  const kelasFolderCache = {};
+  if (items.length === 0) return { count: 0, folders: [] };
+
+  // 1. Indeks seluruh folder kelas yang sudah ada dalam 1x pass & buat yang kurang secara paralel
+  const classIndex = listChildFoldersMap_(tasksFolder).byName;
+  const neededClasses = {};
+  items.forEach(function (it) {
+    const cleanKelas = String(it.kelas || 'Umum').trim() || 'Umum';
+    if (!classIndex[cleanKelas]) neededClasses[cleanKelas] = true;
+  });
+  const missingClassSpecs = Object.keys(neededClasses).map(function (k) {
+    return { parentId: tasksFolderId, name: k, meta: k };
+  });
+  if (missingClassSpecs.length > 0) {
+    createFoldersBatchParallel_(missingClassSpecs).forEach(function (c) {
+      classIndex[c.meta] = { id: c.id, url: c.url, name: c.name, folder: DriveApp.getFolderById(c.id) };
+    });
+  }
+
+  // 2. Indeks seluruh folder peserta per kelas dalam 1x pass per kelas
+  const participantIndexByClass = {};
+  Object.keys(classIndex).forEach(function (k) {
+    if (classIndex[k] && classIndex[k].folder) {
+      participantIndexByClass[k] = listChildFoldersMap_(classIndex[k].folder);
+    } else {
+      participantIndexByClass[k] = { byName: {}, byId: {} };
+    }
+  });
+
+  // 3. Cocokkan yang sudah ada vs yang perlu dibuat secara paralel sekaligus
   const results = [];
+  const toCreateSpecs = [];
   items.forEach(function (it) {
     const cleanKelas = String(it.kelas || 'Umum').trim() || 'Umum';
     const cleanAcc = String(it.account_no || '').trim();
     const cleanName = String(it.full_name || '').trim();
-    const folderName = (cleanAcc && cleanName) ? (cleanAcc + ' - ' + cleanName) : (cleanAcc || cleanName || String(it.participant_id || 'Peserta'));
+    const folderName = (cleanAcc && cleanName)
+      ? (cleanAcc + ' - ' + cleanName)
+      : (cleanAcc || cleanName || String(it.participant_id || 'Peserta'));
+    const pMap = participantIndexByClass[cleanKelas] || { byName: {}, byId: {} };
 
-    if (!kelasFolderCache[cleanKelas]) {
-      kelasFolderCache[cleanKelas] = shareFolderView_(getOrCreateFolder_(tasksFolder, cleanKelas));
-    }
-
-    let pFolder = null;
-    if (it.existing_folder_id) {
-      try {
-        const existing = DriveApp.getFolderById(it.existing_folder_id);
-        if (!existing.isTrashed()) {
-          if (existing.getName() !== folderName) {
-            existing.setName(folderName);
-          }
-          pFolder = existing;
-        }
-      } catch (e) {
-        pFolder = null;
+    let matched = it.existing_folder_id ? pMap.byId[it.existing_folder_id] : null;
+    if (matched) {
+      if (matched.name !== folderName && matched.folder) {
+        try { matched.folder.setName(folderName); matched.name = folderName; } catch (e) {}
       }
-    }
-    if (!pFolder) {
-      pFolder = getOrCreateFolder_(kelasFolderCache[cleanKelas], folderName);
+    } else if (pMap.byName[folderName]) {
+      matched = pMap.byName[folderName];
     }
 
-    results.push({
-      id: it.plotting_id,
-      participant_id: it.participant_id,
-      participant_folder_id: pFolder.getId(),
-      participant_folder_url: pFolder.getUrl(),
-      folder_name: pFolder.getName(),
-    });
+    if (matched) {
+      results.push({
+        id: it.plotting_id,
+        participant_id: it.participant_id,
+        participant_folder_id: matched.id,
+        participant_folder_url: matched.url,
+        folder_name: matched.name,
+      });
+    } else {
+      toCreateSpecs.push({
+        parentId: classIndex[cleanKelas].id,
+        name: folderName,
+        meta: { plotting_id: it.plotting_id, participant_id: it.participant_id },
+      });
+    }
   });
+
+  // 4. Buat seluruh folder peserta yang belum ada SECARA PARALEL sekaligus via UrlFetchApp.fetchAll
+  if (toCreateSpecs.length > 0) {
+    createFoldersBatchParallel_(toCreateSpecs).forEach(function (c) {
+      results.push({
+        id: c.meta.plotting_id,
+        participant_id: c.meta.participant_id,
+        participant_folder_id: c.id,
+        participant_folder_url: c.url,
+        folder_name: c.name,
+      });
+    });
+  }
+
   return { count: results.length, folders: results };
 }
 
