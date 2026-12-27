@@ -14,15 +14,17 @@ import {
   Copy,
   Database,
   Edit3,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { FIELD_TYPES } from '../../data/seedData.js';
 import {
-  AUTOFILL_VARIABLE_META,
   extractGoogleDocId,
   extractPlaceholders,
+  extractTextFromDocx,
   keyToLabel,
 } from '../../utils/templateParser.js';
+import { callGasApi, getGasUrl } from '../../utils/gasClient.js';
 import { nowWibIso } from '../../utils/geo.js';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -127,6 +129,9 @@ export function BATemplateManager() {
   }));
   const [mirrorValues, setMirrorValues] = useState({});
   const [mirrorSigPreview, setMirrorSigPreview] = useState('');
+  const [pendingFile, setPendingFile] = useState(null);
+  const [generatingTemplate, setGeneratingTemplate] = useState(false);
+  const [templateGenerated, setTemplateGenerated] = useState(false);
 
   const loadTemplateItem = (item) => {
     const ind = data.induksiList.find((i) => i.id === item.induksiId);
@@ -283,30 +288,76 @@ export function BATemplateManager() {
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const ext = (file.name.split('.').pop() || '').toLowerCase();
-    if (['txt', 'md', 'html', 'htm', 'xml'].includes(ext)) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || '');
-        const tags = extractPlaceholders(text);
+    setPendingFile(file);
+    setTemplateGenerated(false);
+    setDraft((prev) => ({
+      ...prev,
+      sourceMode: 'upload',
+      sourceFileName: file.name,
+    }));
+    pushToast(`File "${file.name}" siap. Klik tombol Generate untuk membaca isi & {{}}.`, 'info');
+    e.target.value = '';
+  };
+
+  const handleGenerateTemplate = async () => {
+    setGeneratingTemplate(true);
+    try {
+      let extractedText = '';
+      if (draft.sourceMode === 'upload' && pendingFile) {
+        const ext = (pendingFile.name.split('.').pop() || '').toLowerCase();
+        if (ext === 'docx') {
+          extractedText = await extractTextFromDocx(pendingFile);
+        } else if (['txt', 'md', 'html', 'htm', 'xml'].includes(ext)) {
+          extractedText = await pendingFile.text();
+        }
+        if (!extractedText) {
+          pushToast(
+            'Tidak ditemukan teks pada file tersebut. Pastikan file .docx/.txt valid.',
+            'warning'
+          );
+        }
+      } else if (draft.sourceUrl) {
+        const docId = extractGoogleDocId(draft.sourceUrl);
+        if (!docId) {
+          pushToast('Link Google Docs tidak valid (tidak ditemukan ID dokumen).', 'warning');
+          setGeneratingTemplate(false);
+          return;
+        }
+        if (getGasUrl()) {
+          const res = await callGasApi('ba.readTemplateDoc', { doc_id: docId });
+          if (res?.ok && res?.data?.text) {
+            extractedText = res.data.text;
+          } else {
+            pushToast(res?.message || 'Gagal membaca Google Docs dari Apps Script.', 'warning');
+          }
+        } else {
+          extractedText = draft.rawContent || '';
+          pushToast(
+            'Mode lokal (tanpa Apps Script): menampilkan preview dari template tersimpan.',
+            'info'
+          );
+        }
+      } else {
+        pushToast('Pilih file template atau tempel link Google Docs terlebih dahulu.', 'warning');
+        setGeneratingTemplate(false);
+        return;
+      }
+
+      if (extractedText) {
+        const tags = extractPlaceholders(extractedText);
         setDraft((prev) => ({
           ...prev,
-          sourceMode: 'upload',
-          sourceFileName: file.name,
-          rawContent: text,
+          rawContent: extractedText,
           detectedTags: tags.map((t) => t.key),
         }));
-        pushToast(`File "${file.name}" terbaca — ${tags.length} tag {{...}} terdeteksi.`, 'success');
-      };
-      reader.readAsText(file);
-    } else {
-      setDraft((prev) => ({ ...prev, sourceMode: 'upload', sourceFileName: file.name }));
-      pushToast(
-        `File "${file.name}" dilampirkan. Tempel isi teksnya di bawah agar tanda {{...}} terbaca otomatis.`,
-        'info'
-      );
+        setTemplateGenerated(true);
+        pushToast(`Template berhasil digenerate — ${tags.length} tag {{...}} terdeteksi.`, 'success');
+      }
+    } catch (err) {
+      pushToast(`Gagal generate template: ${err.message}`, 'warning');
+    } finally {
+      setGeneratingTemplate(false);
     }
-    e.target.value = '';
   };
 
   const handleSave = () => {
@@ -545,6 +596,21 @@ export function BATemplateManager() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <p className="text-xs text-slate-500">
+              Setelah memilih file atau menempel link Google Docs, klik tombol{' '}
+              <strong>Generate Template</strong> untuk memunculkan preview &amp; daftar{' '}
+              <code>{'{{}}'}</code>.
+            </p>
+            <Button
+              icon={Sparkles}
+              disabled={generatingTemplate}
+              onClick={handleGenerateTemplate}
+            >
+              {generatingTemplate ? 'Membaca Template...' : 'Generate Template'}
+            </Button>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-slate-500 uppercase">
@@ -585,60 +651,38 @@ export function BATemplateManager() {
             </div>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <ScanText className="w-4 h-4 text-brand-600" />
-                Paragraf Isi Template (Gunakan {'{{Nama Placeholder}}'} — terdeteksi{' '}
-                {detected.length} tag)
-              </label>
-              <Button size="sm" variant="soft" onClick={() => setActiveStep(2)}>
-                Lanjut ke Pemetaan {'{{}}'} →
-              </Button>
-            </div>
-            <textarea
-              rows={7}
-              value={draft.rawContent || ''}
-              onChange={(e) => setDraft({ ...draft, rawContent: e.target.value })}
-              className={`${inputCls} font-mono text-xs leading-relaxed`}
-            />
-            <div className="flex flex-wrap gap-1.5">
-              {detected.map((t) => {
-                const map = getTagMapping(t);
-                return (
-                  <Badge
-                    key={t.key}
-                    tone={map.source === 'system' ? 'brand' : 'warning'}
-                    className="font-mono text-[10px]"
-                  >
-                    {t.tag} ({map.source === 'system' ? 'Sistem' : 'Manual'})
-                  </Badge>
-                );
-              })}
-            </div>
-            <details className="pt-1">
-              <summary className="text-[11px] font-bold text-brand-700 cursor-pointer">
-                Klik untuk sisipkan placeholder standar ({Object.keys(AUTOFILL_VARIABLE_META).length})
-              </summary>
-              <div className="flex flex-wrap gap-1.5 pt-2">
-                {Object.keys(AUTOFILL_VARIABLE_META).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        rawContent: `${prev.rawContent || ''}\n{{${key}}}`,
-                      }))
-                    }
-                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-brand-100 text-[10px] font-mono font-bold text-slate-700"
-                  >
-                    + {`{{${key}}}`}
-                  </button>
-                ))}
+          {templateGenerated ? (
+            <div className="space-y-4 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <ScanText className="w-4 h-4 text-brand-600" />
+                  Hasil Preview Template &amp; Tag {'{{}}'} Terdeteksi ({detected.length} Tag)
+                </label>
+                <Button size="sm" variant="soft" onClick={() => setActiveStep(2)}>
+                  Lanjut ke Pemetaan {'{{}}'} →
+                </Button>
               </div>
-            </details>
-          </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 max-h-64 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-slate-800 leading-relaxed">
+                {draft.rawContent || 'Isi template kosong.'}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {detected.map((t) => {
+                  const map = getTagMapping(t);
+                  return (
+                    <Badge
+                      key={t.key}
+                      tone={map.source === 'system' ? 'brand' : 'warning'}
+                      className="font-mono text-[10px]"
+                    >
+                      {t.tag} ({map.source === 'system' ? 'Sistem' : 'Manual'})
+                    </Badge>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </Card>
       ) : null}
 

@@ -61,6 +61,56 @@ export function extractGoogleDocId(url = '') {
   return driveMatch ? driveMatch[1] : '';
 }
 
+/**
+ * Mengekstrak teks mentah dari file .docx (ZIP berisi word/document.xml) di browser
+ * menggunakan DecompressionStream bawaan browser tanpa library tambahan.
+ */
+export async function extractTextFromDocx(file) {
+  const buf = await file.arrayBuffer();
+  const view = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  const dec = new TextDecoder('utf-8');
+  let offset = 0;
+
+  while (offset + 30 < bytes.length) {
+    // Local file header signature 0x04034b50
+    if (view.getUint32(offset, true) !== 0x04034b50) break;
+    const method = view.getUint16(offset + 8, true);
+    const compSize = view.getUint32(offset + 18, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    const nameStart = offset + 30;
+    const fileName = dec.decode(bytes.subarray(nameStart, nameStart + nameLen));
+    const dataStart = nameStart + nameLen + extraLen;
+    const dataEnd = dataStart + compSize;
+
+    if (fileName === 'word/document.xml') {
+      const slice = bytes.subarray(dataStart, dataEnd);
+      let xmlText = '';
+      if (method === 0) {
+        xmlText = dec.decode(slice);
+      } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([slice]).stream().pipeThrough(ds);
+        xmlText = await new Response(stream).text();
+      }
+      if (xmlText) {
+        // Pisahkan paragraf dengan newline dan buang tag XML
+        return xmlText
+          .replace(/<\/w:p>/g, '\n')
+          .replace(/<[^>]+>/g, '')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .trim();
+      }
+    }
+    if (compSize === 0 && method === 8) break;
+    offset = dataEnd;
+  }
+  return '';
+}
+
 export function keyToLabel(key = '') {
   return key
     .replace(/[_.-]+/g, ' ')

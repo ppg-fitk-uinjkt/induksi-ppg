@@ -621,6 +621,16 @@ function pullAllDatabase_() {
   };
 }
 
+function readGoogleDocTemplate_(docId) {
+  if (!docId) throw new Error('ID Google Docs tidak ditemukan pada URL.');
+  const doc = DocumentApp.openById(docId);
+  return {
+    doc_id: docId,
+    title: doc.getName(),
+    text: doc.getBody().getText() || '',
+  };
+}
+
 function doGet() {
   return jsonResponse_(true, 'Web Induksi PPG API aktif (WIB)', { version: '2.0.0' });
 }
@@ -719,6 +729,10 @@ function doPost(e) {
           payload.replacements || {}
         );
         return jsonResponse_(true, 'Berita Acara PDF berhasil digenerate dari template Google Docs', out);
+      }
+      case 'ba.readTemplateDoc': {
+        const docRes = readGoogleDocTemplate_(payload.doc_id);
+        return jsonResponse_(true, 'Template Google Docs berhasil dibaca', docRes);
       }
       case 'wos.pullParticipants': {
         const result = pullParticipantsFromWos_(payload.base_url, payload.endpoint_path);
