@@ -65,13 +65,35 @@ export function AdminBADownload() {
     }
   };
 
+  const getDirectPdfUrl = (ba) => {
+    if (ba?.driveFileId) {
+      return `https://drive.google.com/uc?export=download&id=${ba.driveFileId}`;
+    }
+    return ba?.driveUrl || '';
+  };
+
   const triggerPdfPrint = (items) => {
     if (items.length === 0) return;
-    setPrintTargets(items);
-    // Tunggu render DOM selesai lalu panggil dialog Save as PDF browser
-    window.setTimeout(() => {
-      window.print();
-    }, 150);
+    const directItems = items.filter((b) => getDirectPdfUrl(b));
+    const fallbackItems = items.filter((b) => !getDirectPdfUrl(b));
+
+    directItems.forEach((b) => {
+      const a = document.createElement('a');
+      a.href = getDirectPdfUrl(b);
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.download = `${(b.docNumber || 'Berita_Acara').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+
+    if (fallbackItems.length > 0) {
+      setPrintTargets(fallbackItems);
+      window.setTimeout(() => {
+        window.print();
+      }, 150);
+    }
   };
 
   const selectedItems = filtered.filter((b) => selectedIds.includes(b.id));
@@ -216,7 +238,7 @@ export function AdminBADownload() {
                           icon={FileDown}
                           onClick={() => triggerPdfPrint([ba])}
                         >
-                          PDF
+                          {getDirectPdfUrl(ba) ? 'Unduh PDF Asli' : 'PDF'}
                         </Button>
                       </td>
                     </tr>

@@ -1600,6 +1600,7 @@ export function AppProvider({ children }) {
           const baseVerify = prev.siteSettings?.verificationBaseUrl?.trim() || `${origin}/?verify=`;
           const verifyUrl = `${baseVerify}${baseVerify.includes('?') && !baseVerify.endsWith('=') ? '&verify=' : ''}${encodeURIComponent(saved.docNumber || '')}`;
           callGasApi('ba.sendEmailNotification', {
+            ba_id: saved.id,
             recipient_email: recipientEmail,
             recipient_name: recipientName,
             doc_number: saved.docNumber,
@@ -1619,10 +1620,39 @@ export function AppProvider({ children }) {
             signature_base64: saved.facilitatorSignature || '',
             sig_width_px: saved.signatureConfig?.widthPx || 160,
             sig_height_px: saved.signatureConfig?.heightPx || 72,
+            behind_text: saved.signatureConfig?.behindText !== false,
+            sig_align: saved.signatureConfig?.align || 'center',
+            sig_offset_x: saved.signatureConfig?.offsetX || 0,
+            sig_offset_y: saved.signatureConfig?.offsetY || 0,
             verification_url: verifyUrl,
-          }).catch(() => {
-            // Abaikan error jaringan agar penyimpanan lokal tetap aman
-          });
+            peserta_rows: saved.autoSnapshot?.pesertaRows || [],
+            task_rows: saved.autoSnapshot?.taskRows || [],
+            documentation_images: saved.documentationImages || [],
+          })
+            .then((mailRes) => {
+              const pdfFileId = mailRes?.data?.pdf_file_id;
+              const pdfUrl = mailRes?.data?.pdf_url;
+              if (pdfFileId || pdfUrl) {
+                setData((cur) => ({
+                  ...cur,
+                  beritaAcara: cur.beritaAcara.map((b) =>
+                    b.id === saved.id
+                      ? {
+                          ...b,
+                          driveFileId: pdfFileId || b.driveFileId || '',
+                          driveUrl:
+                            (pdfFileId
+                              ? `https://drive.google.com/uc?export=download&id=${pdfFileId}`
+                              : pdfUrl) || b.driveUrl || '',
+                        }
+                      : b
+                  ),
+                }));
+              }
+            })
+            .catch(() => {
+              // Abaikan error jaringan agar penyimpanan lokal tetap aman
+            });
         }
 
         return {

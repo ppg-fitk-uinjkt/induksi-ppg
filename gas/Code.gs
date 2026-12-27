@@ -284,10 +284,35 @@ function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, height
   el.asText().deleteText(found.getStartOffset(), found.getEndOffsetInclusive());
   if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
     const para = parent.asParagraph();
-    const img = para.insertInlineImage(0, imageBlob);
-    if (widthPx) img.setWidth(Math.round(Number(widthPx) * 0.75));
-    if (heightPx) img.setHeight(Math.round(Number(heightPx) * 0.75));
     const o = imgOpts || {};
+    const wPt = widthPx ? Math.round(Number(widthPx) * 0.75) : null;
+    const hPt = heightPx ? Math.round(Number(heightPx) * 0.75) : null;
+
+    if (o.behindText) {
+      try {
+        const pImg = para.addPositionedImage(imageBlob);
+        try { pImg.setLayout(DocumentApp.PositionedLayout.ABOVE_TEXT); } catch (err) {}
+        if (wPt) pImg.setWidth(wPt);
+        if (hPt) pImg.setHeight(hPt);
+        const baseLeft = o.align === 'right' ? 90 : o.align === 'left' ? 0 : 30;
+        pImg.setLeftOffset(baseLeft + (Number(o.offsetX) || 0) * 0.75);
+        pImg.setTopOffset((Number(o.offsetY) || 0) * 0.75);
+        return true;
+      } catch (e) {
+        // Fallback ke inline image jika addPositionedImage tidak didukung di dalam sel
+      }
+    }
+
+    const img = para.insertInlineImage(0, imageBlob);
+    if (o.keepAspect && wPt) {
+      const origW = img.getWidth() || wPt;
+      const origH = img.getHeight() || wPt;
+      img.setWidth(wPt);
+      img.setHeight(Math.round(origH * (wPt / origW)));
+    } else {
+      if (wPt) img.setWidth(wPt);
+      if (hPt) img.setHeight(hPt);
+    }
     if (o.align === 'left') para.setAlignment(DocumentApp.HorizontalAlignment.LEFT);
     else if (o.align === 'right') para.setAlignment(DocumentApp.HorizontalAlignment.RIGHT);
     else if (o.align === 'center') para.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
@@ -296,6 +321,21 @@ function insertImageAtPlaceholder_(body, tagRegexStr, imageBlob, widthPx, height
     if (o.offsetY && Number(o.offsetY) < 0) para.setSpacingAfter(Math.abs(Number(o.offsetY)) * 0.75);
   }
   return true;
+}
+
+function linkifyUrlsInSection_(sec) {
+  if (!sec) return;
+  let search = sec.findText('https?://[^\\s]+');
+  while (search) {
+    const el = search.getElement().asText();
+    const s = search.getStartOffset();
+    const e = search.getEndOffsetInclusive();
+    const urlText = el.getText().slice(s, e + 1);
+    el.setLinkUrl(s, e, urlText);
+    el.setForegroundColor(s, e, '#1d4ed8');
+    el.setUnderline(s, e, true);
+    search = sec.findText('https?://[^\\s]+', search);
+  }
 }
 
 function insertTableAtPlaceholder_(body, tagRegexStr, headers, rows, colWidthsPt, centerCols) {
@@ -354,6 +394,19 @@ function copyGoogleDocFromTemplate_(templateDocId, targetFolder, outputName) {
     const templateFile = DriveApp.getFileById(templateDocId);
     return templateFile.makeCopy(outputName, targetFolder);
   } catch (e) {
+    // Cek cache base doc yang sudah dikonversi agar generate cepat
+    const cache = CacheService.getScriptCache();
+    const cacheKey = 'tpl_base_doc_' + templateDocId;
+    const cachedBaseId = cache.get(cacheKey);
+    if (cachedBaseId) {
+      try {
+        const baseFile = DriveApp.getFileById(cachedBaseId);
+        if (!baseFile.isTrashed()) {
+          return baseFile.makeCopy(outputName, targetFolder);
+        }
+      } catch (err) {}
+    }
+
     // Fallback untuk file Google Docs yang hanya diberikan akses "Lihat" (View-only link)
     const exportUrl = 'https://docs.google.com/document/d/' + templateDocId + '/export?format=docx';
     let res = UrlFetchApp.fetch(exportUrl, {
@@ -407,6 +460,7 @@ function copyGoogleDocFromTemplate_(templateDocId, targetFolder, outputName) {
       throw new Error('Gagal membuat salinan Google Docs baru: ' + uploadRes.getContentText());
     }
     const created = JSON.parse(uploadRes.getContentText());
+    try { cache.put(cacheKey, created.id, 600); } catch (err) {}
     return DriveApp.getFileById(created.id);
   }
 }
@@ -446,6 +500,7 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     'data presensi': true,
     'data tugas': true,
     'rekapitulasi nilai': true,
+    'dokumentasi': true,
   };
 
   Object.keys(replacements || {}).forEach(function (key) {
@@ -459,8 +514,34 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     });
   });
 
-  // Sisipkan gambar Tanda Tangan sesuai ukuran custom jika ada placeholder {{TTD}} / {{Tanda Tangan}}
+  // Aktifkan hyperlink pada seluruh URL yang terisi di dokumen
+  sections.forEach(function (sec) {
+    try { linkifyUrlsInSection_(sec); } catch (e) {}
+  });
+
+  // Sisipkan gambar Dokumentasi full lebar halaman (proporsi asli)
   const opts = extraOpts || {};
+  if (Array.isArray(opts.documentation_images) && opts.documentation_images.length > 0) {
+    opts.documentation_images.forEach(function (docImg) {
+      try {
+        if (!docImg || !docImg.dataUrl || String(docImg.dataUrl).indexOf('base64,') < 0) return;
+        const mimeMatch = String(docImg.dataUrl).match(/^data:([^;]+);base64,/);
+        const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+        const b64 = String(docImg.dataUrl).split('base64,')[1];
+        const imgBlob = Utilities.newBlob(Utilities.base64Decode(b64), mime, docImg.name || 'dokumentasi.png');
+        const tagPattern = docImg.tagKey
+          ? '\\{\\{\\s*' + String(docImg.tagKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\}\\}'
+          : '\\{\\{\\s*Dokumentasi\\s*\\}\\}';
+        insertImageAtPlaceholder_(body, tagPattern, imgBlob, 600, null, { keepAspect: true, align: 'center' });
+      } catch (e) {}
+    });
+  } else {
+    sections.forEach(function (sec) {
+      try { sec.replaceText('\\{\\{\\s*Dokumentasi\\s*\\}\\}', '-'); } catch (e) {}
+    });
+  }
+
+  // Sisipkan gambar Tanda Tangan sesuai ukuran custom (Behind Text agar tidak menggeser teks)
   if (opts.signature_base64 && String(opts.signature_base64).indexOf('base64,') >= 0) {
     try {
       const b64 = String(opts.signature_base64).split('base64,')[1];
@@ -468,6 +549,7 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
       const w = Number(opts.sig_width_px) || 160;
       const h = Number(opts.sig_height_px) || 72;
       const sigImgOpts = {
+        behindText: opts.behind_text !== false,
         align: opts.sig_align || 'center',
         offsetX: Number(opts.sig_offset_x) || 0,
         offsetY: Number(opts.sig_offset_y) || 0,
@@ -481,8 +563,8 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
     } catch (e) {}
   }
 
-  // Sisipkan QR Code jika ada {{QR Code}}
-  if (opts.verification_url) {
+  // Sisipkan QR Code hanya jika ada {{QR Code}} di dokumen
+  if (opts.verification_url && body.findText('\\{\\{\\s*QR Code\\s*\\}\\}')) {
     try {
       const qrRes = UrlFetchApp.fetch(
         'https://quickchart.io/qr?size=140&text=' + encodeURIComponent(opts.verification_url),
@@ -1051,6 +1133,8 @@ function pullAllDatabase_() {
       autoSnapshot: safeParse(r.autofill_snapshot_json, {}),
       manualValues: safeParse(r.manual_fields_json, {}),
       status: r.status || 'published',
+      driveFileId: r.drive_file_id || '',
+      driveUrl: r.drive_url || '',
       signedAt: r.signed_at,
     };
   });
@@ -1205,6 +1289,7 @@ function sendBaEmailNotification_(payload) {
 
   let pdfBlob = null;
   let pdfUrl = payload.pdf_url || '';
+  let pdfFileId = '';
   try {
     const safeName = ('BA_' + (payload.induksi_code || 'Induksi') + '_' + docNum).replace(/[^a-zA-Z0-9_-]+/g, '_');
     if (payload.template_doc_id && (payload.ba_folder_id || getConfig_().rootFolderId)) {
@@ -1218,11 +1303,26 @@ function sendBaEmailNotification_(payload) {
           signature_base64: payload.signature_base64 || '',
           sig_width_px: payload.sig_width_px || 160,
           sig_height_px: payload.sig_height_px || 72,
+          behind_text: payload.behind_text !== false,
+          sig_align: payload.sig_align || 'center',
+          sig_offset_x: payload.sig_offset_x || 0,
+          sig_offset_y: payload.sig_offset_y || 0,
           verification_url: payload.verification_url || '',
+          peserta_rows: payload.peserta_rows || null,
+          task_rows: payload.task_rows || null,
+          documentation_images: payload.documentation_images || [],
         }
       );
-      pdfUrl = gen.pdf_url || pdfUrl;
+      pdfFileId = gen.pdf_file_id || '';
+      pdfUrl = pdfFileId ? ('https://drive.google.com/uc?export=download&id=' + pdfFileId) : (gen.pdf_url || pdfUrl);
       pdfBlob = DriveApp.getFileById(gen.pdf_file_id).getBlob();
+      if (payload.ba_id && pdfFileId) {
+        upsertSheetRow_('BeritaAcara', 'id', {
+          id: payload.ba_id,
+          drive_file_id: pdfFileId,
+          drive_url: pdfUrl,
+        });
+      }
     } else {
       const pdfHtml =
         '<html><body style="font-family:Arial,sans-serif;padding:28px;color:#0f172a;line-height:1.6;">' +
@@ -1416,12 +1516,14 @@ function doPost(e) {
             signature_base64: payload.signature_base64 || '',
             sig_width_px: payload.sig_width_px || 160,
             sig_height_px: payload.sig_height_px || 72,
+            behind_text: payload.behind_text !== false,
             sig_align: payload.sig_align || 'center',
             sig_offset_x: payload.sig_offset_x || 0,
             sig_offset_y: payload.sig_offset_y || 0,
             verification_url: payload.verification_url || '',
             peserta_rows: payload.peserta_rows || null,
             task_rows: payload.task_rows || null,
+            documentation_images: payload.documentation_images || [],
           }
         );
         return jsonResponse_(true, 'Berita Acara PDF berhasil digenerate dari template Google Docs', out);

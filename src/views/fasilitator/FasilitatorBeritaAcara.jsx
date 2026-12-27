@@ -377,6 +377,17 @@ export function FasilitatorBeritaAcara({ induksiId }) {
           }`
         : `${origin}/?verify=`;
 
+      const documentationImages = (manualFiles || [])
+        .filter((file) => file?.dataUrl && String(file.dataUrl).startsWith('data:image/'))
+        .map((file) => {
+          const matchedField = orderedManualFields.find((f) => f.id === file.fieldId);
+          return {
+            tagKey: matchedField?.tagKey || 'Dokumentasi',
+            name: file.name || 'dokumentasi.png',
+            dataUrl: file.dataUrl,
+          };
+        });
+
       const res = await callGasApi('ba.generateFromTemplate', {
         template_doc_id: effectiveTemplate.sourceDocId,
         ba_folder_id: sessionObj?.baFolderId || '',
@@ -385,12 +396,14 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         signature_base64: signatureData || '',
         sig_width_px: sigConfig.widthPx || 160,
         sig_height_px: sigConfig.heightPx || 72,
+        behind_text: Boolean(sigConfig.behindText),
         sig_align: sigConfig.align || 'center',
         sig_offset_x: sigConfig.offsetX || 0,
         sig_offset_y: sigConfig.offsetY || 0,
         verification_url: `${baseVerify}${encodeURIComponent(liveMirrorBA.docNumber || '')}`,
         peserta_rows: liveMirrorBA.autoSnapshot?.pesertaRows || [],
         task_rows: liveMirrorBA.autoSnapshot?.taskRows || [],
+        documentation_images: documentationImages,
       });
       if (res?.ok && res?.data?.preview_url) {
         setPdfPreviewUrl(res.data.preview_url);
@@ -465,6 +478,16 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       },
       manualValues,
       manualFiles,
+      documentationImages: (manualFiles || [])
+        .filter((file) => file?.dataUrl && String(file.dataUrl).startsWith('data:image/'))
+        .map((file) => {
+          const matchedField = orderedManualFields.find((f) => f.id === file.fieldId);
+          return {
+            tagKey: matchedField?.tagKey || 'Dokumentasi',
+            name: file.name || 'dokumentasi.png',
+            dataUrl: file.dataUrl,
+          };
+        }),
       facilitatorSignature: signatureData,
       signatureConfig: sigConfig,
       replacements: valueMap,
