@@ -33,6 +33,7 @@ export function PesertaAssignments({ induksiId }) {
   const [values, setValues] = useState({});
   const [files, setFiles] = useState([]);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -203,8 +204,8 @@ export function PesertaAssignments({ induksiId }) {
   const isFullscreenWorkspace = Boolean(activeAsg && !isReadOnlyModal && !activeNeedsStart);
   const activeExpandedFields = expandFields(activeAsg);
 
-  const handleSubmit = () => {
-    if (!activeAsg || isReadOnlyModal) return;
+  const handleSubmit = async () => {
+    if (!activeAsg || isReadOnlyModal || submitting) return;
     const missing = activeExpandedFields.find((f) => {
       if (!f.required) return false;
       if (f.type === 'file_upload') {
@@ -220,14 +221,19 @@ export function PesertaAssignments({ induksiId }) {
       return;
     }
 
-    submitAssignment({
-      assignmentId: activeAsg.id,
-      induksiId: activeAsg.induksiId,
-      participantId: currentUser?.id,
-      answers: values,
-      files,
-    });
-    closeActiveAsg();
+    setSubmitting(true);
+    try {
+      await submitAssignment({
+        assignmentId: activeAsg.id,
+        induksiId: activeAsg.induksiId,
+        participantId: currentUser?.id,
+        answers: values,
+        files,
+      });
+      closeActiveAsg();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const formatAnswerSummary = (val) => {
@@ -424,8 +430,12 @@ export function PesertaAssignments({ induksiId }) {
               <Button variant="secondary" onClick={closeActiveAsg}>
                 Keluar
               </Button>
-              <Button icon={Send} onClick={handleSubmit}>
-                {activeSub?.submittedAt ? 'Simpan Perubahan' : 'Kumpulkan & Simpan'}
+              <Button icon={Send} disabled={submitting} onClick={handleSubmit}>
+                {submitting
+                  ? 'Mengunggah ke Drive...'
+                  : activeSub?.submittedAt
+                  ? 'Simpan Perubahan'
+                  : 'Kumpulkan & Simpan'}
               </Button>
             </div>
           </div>

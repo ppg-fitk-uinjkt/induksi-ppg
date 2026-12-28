@@ -1319,7 +1319,7 @@ export function AppProvider({ children }) {
 
   // --- SUBMISSION & GRADING ---
   const submitAssignment = useCallback(
-    ({ assignmentId, induksiId, participantId, answers, files }) => {
+    async ({ assignmentId, induksiId, participantId, answers, files }) => {
       if (isReadOnlyInspect) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat mengirim/mengedit tugas.', 'warning');
         return;
@@ -1328,13 +1328,71 @@ export function AppProvider({ children }) {
         (s) => s.assignmentId === assignmentId && s.participantId === participantId
       );
       const nextEditCount = existing ? (existing.editCount ?? 0) + 1 : 0;
+
+      let finalFiles = Array.isArray(files) ? [...files] : [];
+      if (getGasUrl() && finalFiles.length > 0) {
+        const toUpload = finalFiles
+          .map((f, idx) => ({ f, idx }))
+          .filter(
+            ({ f }) =>
+              f?.dataUrl &&
+              String(f.dataUrl).includes('base64,') &&
+              !f.driveFileId
+          );
+
+        if (toUpload.length > 0) {
+          try {
+            const pUser = data.users.find((u) => u.id === participantId);
+            const induksiObj = data.induksiList.find((i) => i.id === induksiId);
+            const plotObj = data.plotting.find(
+              (p) => p.induksiId === induksiId && p.participantId === participantId
+            );
+            const uploadRes = await callGasApi('submission.uploadFilesBatch', {
+              folder_id: plotObj?.participantFolderId || '',
+              tasks_folder_id: induksiObj?.tasksFolderId || '',
+              induksi_id: induksiId,
+              induksi_code: induksiObj?.code || '',
+              induksi_title: induksiObj?.title || '',
+              participant_id: participantId,
+              account_no: pUser?.accountNo || '',
+              full_name: pUser?.fullName || '',
+              kelas: (pUser?.kelas || '').trim() || 'Umum',
+              files: toUpload.map(({ f }) => ({
+                fieldId: f.fieldId || '',
+                file_name: f.name || 'lampiran',
+                mime_type: f.type || 'application/octet-stream',
+                base64: String(f.dataUrl).split('base64,')[1],
+              })),
+            });
+            if (uploadRes?.ok && Array.isArray(uploadRes?.data?.files)) {
+              toUpload.forEach(({ idx }, uIdx) => {
+                const up = uploadRes.data.files[uIdx];
+                if (up?.id) {
+                  finalFiles[idx] = {
+                    name: up.name || finalFiles[idx].name,
+                    size: up.size || finalFiles[idx].size,
+                    type: finalFiles[idx].type || '',
+                    fieldId: finalFiles[idx].fieldId || '',
+                    driveFileId: up.id,
+                    url: up.url,
+                    previewUrl: up.previewUrl,
+                  };
+                }
+              });
+            }
+          } catch (err) {
+            pushToast(`Gagal mengunggah file ke Drive: ${err.message}`, 'warning');
+          }
+        }
+      }
+
       const nextSub = {
         id: existing?.id || `sub-${Date.now()}`,
         assignmentId,
         induksiId,
         participantId,
         answers,
-        files,
+        files: finalFiles,
         status: 'submitted',
         score: existing?.score ?? null,
         feedback: existing?.feedback || '',
@@ -1357,7 +1415,7 @@ export function AppProvider({ children }) {
       });
       pushToast('Tugas berhasil dikumpulkan (WIB) & masuk ke folder Google Drive Anda.', 'success');
     },
-    [data.submissions, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
+    [data.submissions, data.users, data.induksiList, data.plotting, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
   );
 
   const gradeSubmission = useCallback(

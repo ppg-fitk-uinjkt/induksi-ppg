@@ -400,12 +400,110 @@ function uploadBase64File_(folderId, fileName, mimeType, base64Data) {
   const decoded = Utilities.base64Decode(base64Data);
   const blob = Utilities.newBlob(decoded, mimeType || 'application/octet-stream', fileName);
   const file = folder.createFile(blob);
+  shareFolderView_(file);
   return {
     id: file.getId(),
     name: file.getName(),
     size: file.getSize(),
     url: file.getUrl(),
   };
+}
+
+function uploadFilesBatchToParticipantFolder_(payload) {
+  let targetFolder = null;
+  if (payload.folder_id) {
+    try {
+      const f = DriveApp.getFolderById(payload.folder_id);
+      if (!f.isTrashed()) targetFolder = f;
+    } catch (e) {}
+  }
+  if (!targetFolder) {
+    let tasksFolderId = payload.tasks_folder_id || '';
+    if (!tasksFolderId && payload.induksi_id) {
+      const indRows = readSheetObjects_('Induksi');
+      for (let i = 0; i < indRows.length; i++) {
+        if (String(indRows[i].id) === String(payload.induksi_id)) {
+          tasksFolderId = indRows[i].tasks_folder_id || '';
+          break;
+        }
+      }
+    }
+    if (!tasksFolderId) {
+      const rootId = getConfig_().rootFolderId;
+      if (rootId) {
+        const root = DriveApp.getFolderById(rootId);
+        const sf = getOrCreateFolder_(root, (payload.induksi_code || 'Induksi') + ' - ' + (payload.induksi_title || payload.induksi_code || 'Sesi'));
+        tasksFolderId = shareFolderView_(getOrCreateFolder_(sf, '03_Tugas_Mahasiswa')).getId();
+      }
+    }
+    if (tasksFolderId) {
+      const pId = ensureParticipantFolder_(
+        tasksFolderId,
+        payload.account_no || payload.participant_id || 'Peserta',
+        payload.full_name || 'Peserta',
+        payload.kelas || 'Umum'
+      );
+      targetFolder = DriveApp.getFolderById(pId);
+    }
+  }
+  if (!targetFolder) {
+    throw new Error('Folder tujuan peserta di Google Drive tidak ditemukan.');
+  }
+
+  const targetFolderId = targetFolder.getId();
+  const files = payload.files || [];
+  if (files.length === 0) return { folder_id: targetFolderId, files: [] };
+
+  const token = ScriptApp.getOAuthToken();
+  const boundary = '-------314159265358979323846';
+  const reqs = files.map(function (f) {
+    const metadata = JSON.stringify({
+      name: f.file_name || 'lampiran',
+      parents: [targetFolderId],
+    });
+    const decoded = Utilities.base64Decode(f.base64 || '');
+    const head = Utilities.newBlob(
+      '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + metadata + '\r\n' +
+      '--' + boundary + '\r\nContent-Type: ' + (f.mime_type || 'application/octet-stream') + '\r\n\r\n'
+    );
+    const tail = Utilities.newBlob('\r\n--' + boundary + '--');
+    const bytes = head.getBytes().concat(decoded).concat(tail.getBytes());
+    return {
+      url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,webViewLink',
+      method: 'post',
+      contentType: 'multipart/related; boundary=' + boundary,
+      headers: { Authorization: 'Bearer ' + token },
+      payload: bytes,
+      muteHttpExceptions: true,
+    };
+  });
+
+  const responses = UrlFetchApp.fetchAll(reqs);
+  const uploaded = responses.map(function (res, idx) {
+    const src = files[idx];
+    if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) {
+      const parsed = JSON.parse(res.getContentText());
+      return {
+        fieldId: src.fieldId || '',
+        id: parsed.id,
+        name: parsed.name || src.file_name,
+        size: Number(parsed.size || 0),
+        url: parsed.webViewLink || ('https://drive.google.com/file/d/' + parsed.id + '/view'),
+        previewUrl: 'https://drive.google.com/file/d/' + parsed.id + '/preview',
+      };
+    }
+    const fb = uploadBase64File_(targetFolderId, src.file_name, src.mime_type, src.base64);
+    return {
+      fieldId: src.fieldId || '',
+      id: fb.id,
+      name: fb.name,
+      size: fb.size,
+      url: fb.url,
+      previewUrl: 'https://drive.google.com/file/d/' + fb.id + '/preview',
+    };
+  });
+
+  return { folder_id: targetFolderId, files: uploaded };
 }
 
 function pullParticipantsFromWos_(baseUrl, endpointPath) {
@@ -1956,6 +2054,10 @@ function doPost(e) {
           payload.base64
         );
         return jsonResponse_(true, 'File berhasil diunggah ke Google Drive', meta);
+      }
+      case 'submission.uploadFilesBatch': {
+        const batchUpload = uploadFilesBatchToParticipantFolder_(payload);
+        return jsonResponse_(true, 'Seluruh file berhasil diunggah ke folder kelas & peserta di Google Drive', batchUpload);
       }
       default:
         return jsonResponse_(false, 'Action belum dikenal: ' + action);
