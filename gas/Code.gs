@@ -1842,6 +1842,61 @@ function resolveSessionBaFolderId_(payload) {
   return getConfig_().rootFolderId;
 }
 
+function resolveSessionDocKelasFolderId_(payload) {
+  const cleanKelas = String(payload.kelas_name || '').trim();
+  // 1. Cek dari ClassFolders sheet
+  if (payload.induksi_id && cleanKelas && cleanKelas !== '-') {
+    try {
+      const cfRows = readSheetObjects_('ClassFolders');
+      for (let i = 0; i < cfRows.length; i++) {
+        if (
+          String(cfRows[i].induksi_id) === String(payload.induksi_id) &&
+          String(cfRows[i].kelas || '').trim().toLowerCase() === cleanKelas.toLowerCase() &&
+          cfRows[i].recording_folder_id
+        ) {
+          const f = DriveApp.getFolderById(cfRows[i].recording_folder_id);
+          if (!f.isTrashed()) return f.getId();
+        }
+      }
+    } catch (e) {}
+  }
+  // 2. Cek dari recording_folder_url jika langsung menunjuk subfolder kelas
+  if (payload.recording_folder_url) {
+    try {
+      const m = String(payload.recording_folder_url).match(/\/folders\/([a-zA-Z0-9_-]+)/);
+      if (m && m[1]) {
+        const f = DriveApp.getFolderById(m[1]);
+        if (!f.isTrashed()) {
+          if (cleanKelas && cleanKelas !== '-' && f.getName().toLowerCase() !== cleanKelas.toLowerCase()) {
+            return shareFolderView_(getOrCreateFolder_(f, cleanKelas)).getId();
+          }
+          return f.getId();
+        }
+      }
+    } catch (e) {}
+  }
+  // 3. Fallback dari drive_folder_id di sheet Induksi -> 05_Lampiran_&_Dokumentasi -> <Kelas>
+  try {
+    const indRows = readSheetObjects_('Induksi');
+    for (let i = 0; i < indRows.length; i++) {
+      const r = indRows[i];
+      if (
+        (payload.induksi_id && String(r.id) === String(payload.induksi_id)) ||
+        (payload.induksi_code && String(r.code) === String(payload.induksi_code))
+      ) {
+        if (r.drive_folder_id) {
+          const sf = DriveApp.getFolderById(r.drive_folder_id);
+          const docsF = shareFolderView_(getOrCreateFolder_(sf, '05_Lampiran_&_Dokumentasi'));
+          return cleanKelas && cleanKelas !== '-'
+            ? shareFolderView_(getOrCreateFolder_(docsF, cleanKelas)).getId()
+            : docsF.getId();
+        }
+      }
+    }
+  } catch (e) {}
+  return '';
+}
+
 function sendBaEmailNotification_(payload) {
   const to = String(payload.recipient_email || '').trim();
   const docNum = payload.doc_number || '-';
@@ -1927,6 +1982,34 @@ function sendBaEmailNotification_(payload) {
         pdfFileId = savedPdf.getId();
         pdfUrl = 'https://drive.google.com/uc?export=download&id=' + pdfFileId;
       }
+    }
+
+    // Simpan file gambar dokumentasi dari Dosen ke 05_Lampiran_&_Dokumentasi / <Kelas> / <file>
+    if (Array.isArray(payload.documentation_images) && payload.documentation_images.length > 0) {
+      try {
+        const docKelasFolderId = resolveSessionDocKelasFolderId_(payload);
+        if (docKelasFolderId) {
+          const docKelasDir = DriveApp.getFolderById(docKelasFolderId);
+          payload.documentation_images.forEach(function (docImg, idx) {
+            try {
+              if (!docImg || !docImg.dataUrl || String(docImg.dataUrl).indexOf('base64,') < 0) return;
+              const mimeMatch = String(docImg.dataUrl).match(/^data:([^;]+);base64,/);
+              const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+              const b64 = String(docImg.dataUrl).split('base64,')[1];
+              const ext = mime.indexOf('jpeg') >= 0 || mime.indexOf('jpg') >= 0 ? 'jpg' : 'png';
+              const imgName = docImg.name || ('Dokumentasi_' + (cleanKelas || cleanSesi) + '_' + (idx + 1) + '.' + ext);
+              const dupDoc = docKelasDir.getFilesByName(imgName);
+              while (dupDoc.hasNext()) {
+                try { dupDoc.next().setTrashed(true); } catch (err) {}
+              }
+              const savedImg = docKelasDir.createFile(
+                Utilities.newBlob(Utilities.base64Decode(b64), mime, imgName)
+              );
+              shareFolderView_(savedImg);
+            } catch (imgErr) {}
+          });
+        }
+      } catch (docErr) {}
     }
 
     // Bersihkan seluruh file preview TEMP setelah PDF resmi terbit ke 04_Berita_Acara
