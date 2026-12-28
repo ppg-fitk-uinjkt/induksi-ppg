@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Menu,
@@ -15,10 +15,12 @@ import {
   RefreshCw,
   Mail,
   CheckCircle2,
+  CheckCheck,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { getGasUrl } from '../../utils/gasClient.js';
 import { getInitials } from '../../utils/geo.js';
+import { buildUserNotifications } from '../../utils/notifications.js';
 
 const ROLE_META = {
   admin: { label: 'Admin', icon: ShieldCheck, badge: 'bg-brand-700 text-white' },
@@ -42,6 +44,73 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
   } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef(null);
+  const [readNotifIds, setReadNotifIds] = useState([]);
+
+  const notifStorageKey = currentUser?.id
+    ? `web_induksi_notif_read_v1_${currentUser.id}`
+    : '';
+
+  useEffect(() => {
+    if (!notifStorageKey) {
+      setReadNotifIds([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(notifStorageKey);
+      setReadNotifIds(raw ? JSON.parse(raw) : []);
+    } catch {
+      setReadNotifIds([]);
+    }
+  }, [notifStorageKey]);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const notifications = useMemo(
+    () => buildUserNotifications(data, currentUser),
+    [data, currentUser]
+  );
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !readNotifIds.includes(n.id)).length,
+    [notifications, readNotifIds]
+  );
+
+  const persistReadIds = (ids) => {
+    const trimmed = ids.slice(-100);
+    setReadNotifIds(trimmed);
+    if (notifStorageKey) {
+      try {
+        localStorage.setItem(notifStorageKey, JSON.stringify(trimmed));
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleMarkAllRead = () => {
+    const merged = Array.from(new Set([...readNotifIds, ...notifications.map((n) => n.id)]));
+    persistReadIds(merged);
+  };
+
+  const handleNotifClick = (item) => {
+    if (!readNotifIds.includes(item.id)) {
+      persistReadIds([...readNotifIds, item.id]);
+    }
+    setNotifOpen(false);
+    if (item.targetTab) {
+      onTabChange(item.targetTab);
+    }
+  };
   const [facilitatorEmailInput, setFacilitatorEmailInput] = useState('');
   const [emailError, setEmailError] = useState('');
   const [openGroups, setOpenGroups] = useState({
@@ -425,14 +494,117 @@ export function AppShell({ navItems, activeTab, onTabChange, pageTitle, pageSubt
                 </button>
               ) : null}
 
-              <button
-                type="button"
-                title="Notifikasi Sistem"
-                className="hidden sm:flex relative w-10 h-10 rounded-xl bg-white border border-slate-200/70 shadow-soft items-center justify-center text-slate-500 hover:text-brand-700"
-              >
-                <Bell className="w-4 h-4" />
-                <span className="absolute top-2 right-2 w-2 h-2 rounded-lg bg-brand-600" />
-              </button>
+              <div className="relative" ref={notifRef}>
+                <button
+                  type="button"
+                  title="Notifikasi Sistem"
+                  onClick={() => setNotifOpen((v) => !v)}
+                  className={`relative w-10 h-10 rounded-xl border shadow-soft flex items-center justify-center transition-colors ${
+                    notifOpen
+                      ? 'bg-brand-50 border-brand-300 text-brand-700'
+                      : 'bg-white border-slate-200/70 text-slate-600 hover:text-brand-700'
+                  }`}
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadCount > 0 ? (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm tabular-nums">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  ) : null}
+                </button>
+
+                <AnimatePresence>
+                  {notifOpen ? (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-elevated overflow-hidden z-40"
+                    >
+                      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            Notifikasi Terbaru
+                          </span>
+                          {unreadCount > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-extrabold tabular-nums">
+                              {unreadCount} baru
+                            </span>
+                          ) : null}
+                        </div>
+                        {notifications.length > 0 && unreadCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={handleMarkAllRead}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:text-brand-800"
+                          >
+                            <CheckCheck className="w-3.5 h-3.5" />
+                            Tandai dibaca
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                        {notifications.length === 0 ? (
+                          <div className="px-4 py-8 text-center text-xs text-slate-500">
+                            Belum ada notifikasi terbaru untuk akun Anda.
+                          </div>
+                        ) : (
+                          notifications.map((item) => {
+                            const isUnread = !readNotifIds.includes(item.id);
+                            const dotCls =
+                              item.tone === 'danger'
+                                ? 'bg-rose-500'
+                                : item.tone === 'warning'
+                                ? 'bg-amber-500'
+                                : item.tone === 'brand'
+                                ? 'bg-brand-600'
+                                : item.tone === 'info'
+                                ? 'bg-sky-500'
+                                : 'bg-slate-400';
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => handleNotifClick(item)}
+                                className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors flex items-start gap-3 ${
+                                  isUnread ? 'bg-brand-50/35' : 'bg-white'
+                                }`}
+                              >
+                                <span
+                                  className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                    isUnread ? dotCls : 'bg-slate-200'
+                                  }`}
+                                />
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <p
+                                    className={`text-xs leading-snug ${
+                                      isUnread
+                                        ? 'font-extrabold text-slate-900'
+                                        : 'font-semibold text-slate-700'
+                                    }`}
+                                  >
+                                    {item.title}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 line-clamp-2">
+                                    {item.description}
+                                  </p>
+                                  {item.time ? (
+                                    <p className="text-[10px] font-medium text-slate-400 pt-0.5">
+                                      {item.time}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
+              </div>
 
               <div className="flex items-center gap-2.5 bg-white pl-1.5 pr-3 py-1.5 rounded-2xl border border-slate-200/70 shadow-soft">
                 <div
