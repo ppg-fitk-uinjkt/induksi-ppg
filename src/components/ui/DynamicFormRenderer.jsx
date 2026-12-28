@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UploadCloud, FileText, Trash2, Link2, BookOpen, Eye, ExternalLink } from 'lucide-react';
+import { UploadCloud, FileText, Trash2, Link2, BookOpen, Eye, ExternalLink, AlertCircle } from 'lucide-react';
 import { formatFileSize } from '../../utils/geo.js';
 import { STUDI_KASUS_PROMPTS } from '../../data/seedData.js';
 import { Modal } from './Modal.jsx';
@@ -39,6 +39,7 @@ export function DynamicFormRenderer({
   readOnly = false,
 }) {
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [fileErrors, setFileErrors] = useState({});
 
   const handleFieldChange = (fieldId, val) => {
     if (readOnly || !onChange) return;
@@ -57,12 +58,59 @@ export function DynamicFormRenderer({
   const handleFilePick = async (e, field) => {
     if (readOnly || !onFilesChange) return;
     const rawFiles = Array.from(e.target.files || []);
+    if (rawFiles.length === 0) return;
+
+    const maxSizeMb = Number(field.maxSizeMb) > 0 ? Number(field.maxSizeMb) : 5;
+    const maxBytes = maxSizeMb * 1024 * 1024;
+    const acceptList = String(field.accept || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    const errors = [];
+    const validFiles = [];
+
+    for (const f of rawFiles) {
+      if (f.size > maxBytes) {
+        errors.push(
+          `File "${f.name}" (${formatFileSize(f.size)}) melebihi batas maksimal ${maxSizeMb} MB.`
+        );
+        continue;
+      }
+      if (acceptList.length > 0) {
+        const fname = String(f.name || '').toLowerCase();
+        const ftype = String(f.type || '').toLowerCase();
+        const matchesAccept = acceptList.some((tok) => {
+          if (tok.startsWith('.')) return fname.endsWith(tok);
+          if (tok.endsWith('/*')) return ftype.startsWith(tok.slice(0, -1));
+          return ftype === tok;
+        });
+        if (!matchesAccept) {
+          errors.push(
+            `Format file "${f.name}" tidak diizinkan (diizinkan: ${field.accept}).`
+          );
+          continue;
+        }
+      }
+      validFiles.push(f);
+    }
+
+    setFileErrors((prev) => ({
+      ...prev,
+      [field.id]: errors.join(' '),
+    }));
+
+    if (validFiles.length === 0) {
+      e.target.value = '';
+      return;
+    }
+
     const picked = await Promise.all(
-      rawFiles.map(
+      validFiles.map(
         (f) =>
           new Promise((resolve) => {
             const objectUrl = URL.createObjectURL(f);
-            if (f.size <= 5 * 1024 * 1024) {
+            if (f.size <= maxBytes) {
               const reader = new FileReader();
               reader.onload = () => {
                 const rawDataUrl = String(reader.result || '');
@@ -440,6 +488,13 @@ export function DynamicFormRenderer({
                       className="hidden"
                     />
                   </label>
+                ) : null}
+
+                {fileErrors[field.id] ? (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                    <span>{fileErrors[field.id]}</span>
+                  </div>
                 ) : null}
 
                 {fieldFiles.length > 0 ? (

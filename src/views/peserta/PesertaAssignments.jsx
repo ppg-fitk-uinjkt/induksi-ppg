@@ -221,6 +221,23 @@ export function PesertaAssignments({ induksiId }) {
       return;
     }
 
+    const oversizedField = activeExpandedFields.find((f) => {
+      if (f.type !== 'file_upload') return false;
+      const maxMb = Number(f.maxSizeMb) > 0 ? Number(f.maxSizeMb) : 5;
+      const maxBytes = maxMb * 1024 * 1024;
+      return files.some(
+        (file) => (!file.fieldId || file.fieldId === f.id) && Number(file.size || 0) > maxBytes
+      );
+    });
+    if (oversizedField) {
+      const maxMb = Number(oversizedField.maxSizeMb) > 0 ? Number(oversizedField.maxSizeMb) : 5;
+      pushToast(
+        `Ukuran file pada "${oversizedField.label}" melebihi batas maksimal ${maxMb} MB.`,
+        'warning'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       await submitAssignment({
