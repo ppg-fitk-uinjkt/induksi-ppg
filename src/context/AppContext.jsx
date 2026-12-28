@@ -1359,39 +1359,42 @@ export function AppProvider({ children }) {
             const plotObj = data.plotting.find(
               (p) => p.induksiId === induksiId && p.participantId === participantId
             );
-            const uploadRes = await callGasApi('submission.uploadFilesBatch', {
-              folder_id: plotObj?.participantFolderId || '',
-              tasks_folder_id: induksiObj?.tasksFolderId || '',
-              induksi_id: induksiId,
-              induksi_code: induksiObj?.code || '',
-              induksi_title: induksiObj?.title || '',
-              participant_id: participantId,
-              account_no: pUser?.accountNo || '',
-              full_name: pUser?.fullName || '',
-              kelas: (pUser?.kelas || '').trim() || 'Umum',
-              files: toUpload.map(({ f }) => ({
-                fieldId: f.fieldId || '',
-                file_name: f.name || 'lampiran',
-                mime_type: f.type || 'application/octet-stream',
-                base64: String(f.dataUrl).split('base64,')[1],
-              })),
+            // Upload paralel 1 file per request agar tidak melewati batas ukuran payload Apps Script dan berjalan cepat
+            const uploadPromises = toUpload.map(({ f, idx }) =>
+              callGasApi('submission.uploadFilesBatch', {
+                folder_id: plotObj?.participantFolderId || '',
+                tasks_folder_id: induksiObj?.tasksFolderId || '',
+                induksi_id: induksiId,
+                induksi_code: induksiObj?.code || '',
+                induksi_title: induksiObj?.title || '',
+                participant_id: participantId,
+                account_no: pUser?.accountNo || '',
+                full_name: pUser?.fullName || '',
+                kelas: (pUser?.kelas || '').trim() || '',
+                files: [
+                  {
+                    fieldId: f.fieldId || '',
+                    file_name: f.name || 'lampiran',
+                    mime_type: f.type || 'application/octet-stream',
+                    base64: String(f.dataUrl).split('base64,')[1],
+                  },
+                ],
+              }).then((uploadRes) => ({ idx, up: uploadRes?.ok ? uploadRes?.data?.files?.[0] : null }))
+            );
+            const results = await Promise.all(uploadPromises);
+            results.forEach(({ idx, up }) => {
+              if (up?.id) {
+                finalFiles[idx] = {
+                  name: up.name || finalFiles[idx].name,
+                  size: up.size || finalFiles[idx].size,
+                  type: finalFiles[idx].type || '',
+                  fieldId: finalFiles[idx].fieldId || '',
+                  driveFileId: up.id,
+                  url: up.url,
+                  previewUrl: up.previewUrl,
+                };
+              }
             });
-            if (uploadRes?.ok && Array.isArray(uploadRes?.data?.files)) {
-              toUpload.forEach(({ idx }, uIdx) => {
-                const up = uploadRes.data.files[uIdx];
-                if (up?.id) {
-                  finalFiles[idx] = {
-                    name: up.name || finalFiles[idx].name,
-                    size: up.size || finalFiles[idx].size,
-                    type: finalFiles[idx].type || '',
-                    fieldId: finalFiles[idx].fieldId || '',
-                    driveFileId: up.id,
-                    url: up.url,
-                    previewUrl: up.previewUrl,
-                  };
-                }
-              });
-            }
           } catch (err) {
             pushToast(`Gagal mengunggah file ke Drive: ${err.message}`, 'warning');
           }

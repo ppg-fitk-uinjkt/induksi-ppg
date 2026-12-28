@@ -411,9 +411,42 @@ function uploadBase64File_(folderId, fileName, mimeType, base64Data) {
 
 function uploadFilesBatchToParticipantFolder_(payload) {
   let targetFolder = null;
-  if (payload.folder_id) {
+  let folderId = payload.folder_id || '';
+  let resolvedKelas = (payload.kelas && payload.kelas !== 'Umum') ? String(payload.kelas).trim() : '';
+  let resolvedAcc = String(payload.account_no || '').trim();
+  let resolvedName = String(payload.full_name || '').trim();
+
+  // Selalu validasi kelas, nama, & participant_folder_id langsung dari Sheet agar akurat
+  if (payload.participant_id && (!resolvedKelas || !resolvedAcc || !resolvedName || !folderId)) {
     try {
-      const f = DriveApp.getFolderById(payload.folder_id);
+      const uRows = readSheetObjects_('Users');
+      for (let i = 0; i < uRows.length; i++) {
+        if (String(uRows[i].id) === String(payload.participant_id)) {
+          if (!resolvedKelas && uRows[i].kelas) resolvedKelas = String(uRows[i].kelas).trim();
+          if (!resolvedAcc && uRows[i].account_no) resolvedAcc = String(uRows[i].account_no).trim();
+          if (!resolvedName && uRows[i].full_name) resolvedName = String(uRows[i].full_name).trim();
+          break;
+        }
+      }
+      if (!folderId && payload.induksi_id) {
+        const pRows = readSheetObjects_('Plotting');
+        for (let j = 0; j < pRows.length; j++) {
+          if (
+            String(pRows[j].induksi_id) === String(payload.induksi_id) &&
+            String(pRows[j].participant_id) === String(payload.participant_id) &&
+            pRows[j].participant_folder_id
+          ) {
+            folderId = String(pRows[j].participant_folder_id).trim();
+            break;
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (folderId) {
+    try {
+      const f = DriveApp.getFolderById(folderId);
       if (!f.isTrashed()) targetFolder = f;
     } catch (e) {}
   }
@@ -439,9 +472,9 @@ function uploadFilesBatchToParticipantFolder_(payload) {
     if (tasksFolderId) {
       const pId = ensureParticipantFolder_(
         tasksFolderId,
-        payload.account_no || payload.participant_id || 'Peserta',
-        payload.full_name || 'Peserta',
-        payload.kelas || 'Umum'
+        resolvedAcc || payload.participant_id || 'Peserta',
+        resolvedName || 'Peserta',
+        resolvedKelas || 'Umum'
       );
       targetFolder = DriveApp.getFolderById(pId);
     }
