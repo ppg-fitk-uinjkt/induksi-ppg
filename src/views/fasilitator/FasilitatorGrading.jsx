@@ -300,21 +300,22 @@ export function FasilitatorGrading({ induksiId }) {
   const targetNotSubmittedCount = targetSessionRows.filter(
     (r) => r.status === 'not_submitted'
   ).length;
+  const canFixateGrading =
+    targetSessionRows.length > 0 &&
+    targetGradedCount > 0 &&
+    targetUngradedSubmittedCount === 0;
+  const fixasiBlockReason =
+    targetSessionRows.length === 0
+      ? 'Belum ada data penugasan pada sesi ini.'
+      : targetGradedCount === 0
+      ? 'Fixasi Tugas belum aktif: belum ada tugas yang terkumpul & dinilai.'
+      : targetUngradedSubmittedCount > 0
+      ? `Fixasi Tugas belum aktif: masih ada ${targetUngradedSubmittedCount} tugas terkumpul yang belum dinilai.`
+      : '';
 
   const handleRequestFixasiGrading = () => {
-    if (!targetIndId) return;
-    if (targetSessionRows.length > 0 && targetGradedCount === 0) {
-      pushToast(
-        'Belum ada tugas yang dinilai sama sekali. Minimal harus ada tugas yang dinilai sebelum Fixasi Tugas.',
-        'warning'
-      );
-      return;
-    }
-    if (targetUngradedSubmittedCount > 0) {
-      pushToast(
-        `Masih ada ${targetUngradedSubmittedCount} tugas yang sudah dikumpulkan mahasiswa tetapi belum dinilai. Harap nilai seluruh tugas yang masuk terlebih dahulu.`,
-        'warning'
-      );
+    if (!targetIndId || !canFixateGrading) {
+      if (fixasiBlockReason) pushToast(fixasiBlockReason, 'warning');
       return;
     }
     setFixConfirmOpen(true);
@@ -377,6 +378,8 @@ export function FasilitatorGrading({ induksiId }) {
               size="sm"
               variant="danger"
               icon={Lock}
+              disabled={!canFixateGrading}
+              title={fixasiBlockReason || 'Fixasi & kunci permanen penilaian tugas'}
               onClick={handleRequestFixasiGrading}
             >
               Fixasi Tugas
@@ -388,6 +391,13 @@ export function FasilitatorGrading({ induksiId }) {
           ) : null}
         </div>
       </div>
+
+      {!isGradingFixed && fixasiBlockReason ? (
+        <div className="px-4 py-2.5 rounded-2xl border border-amber-200 bg-amber-50/70 text-xs font-semibold text-amber-900 flex items-center gap-2">
+          <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>{fixasiBlockReason}</span>
+        </div>
+      ) : null}
 
       {isGradingFixed ? (
         <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex items-start gap-3">
