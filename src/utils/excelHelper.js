@@ -103,10 +103,8 @@ const PLOTTING_HEADERS = [
   'Link Zoom (Opsional)',
   'ID Zoom (Opsional)',
   'Password Zoom (Opsional)',
-  'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
-  'Hari, Tanggal Pelaksanaan (Info)',
-  'Waktu Mulai 24H (Opsional)',
-  'Waktu Selesai 24H (Opsional)',
+  'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
+  'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
 ];
 
 const INDO_DAYS_ = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -228,12 +226,12 @@ export function downloadPlottingTemplateXlsx({
             'Link Zoom (Opsional)': plotObj?.linkZoom || '',
             'ID Zoom (Opsional)': plotObj?.idZoom || '',
             'Password Zoom (Opsional)': plotObj?.passwordZoom || '',
-            'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)': plotObj?.execDate || '',
-            'Hari, Tanggal Pelaksanaan (Info)': plotObj?.execDate
-              ? formatIndoDateLabel(plotObj.execDate)
+            'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)': plotObj?.execStartAt
+              ? String(plotObj.execStartAt).slice(0, 16).replace('T', ' ')
               : '',
-            'Waktu Mulai 24H (Opsional)': plotObj?.execStartTime || '',
-            'Waktu Selesai 24H (Opsional)': plotObj?.execEndTime || '',
+            'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)': plotObj?.execEndAt
+              ? String(plotObj.execEndAt).slice(0, 16).replace('T', ' ')
+              : '',
           };
         })
       : [
@@ -249,12 +247,12 @@ export function downloadPlottingTemplateXlsx({
             'Link Zoom (Opsional)': 'https://zoom.us/j/1234567890',
             'ID Zoom (Opsional)': '123 456 7890',
             'Password Zoom (Opsional)': 'ppg2026',
-            'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)': (targetInduksi?.startAt || '').slice(0, 10),
-            'Hari, Tanggal Pelaksanaan (Info)': formatIndoDateLabel(
-              (targetInduksi?.startAt || '').slice(0, 10)
-            ),
-            'Waktu Mulai 24H (Opsional)': '08:00',
-            'Waktu Selesai 24H (Opsional)': '16:00',
+            'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)': targetInduksi?.startAt
+              ? `${String(targetInduksi.startAt).slice(0, 10)} 08:00`
+              : '',
+            'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)': targetInduksi?.endAt
+              ? `${String(targetInduksi.endAt).slice(0, 10)} 16:00`
+              : '',
           },
         ];
 
@@ -264,9 +262,8 @@ export function downloadPlottingTemplateXlsx({
     'Kode Fasilitator',
     'ID Zoom (Opsional)',
     'Password Zoom (Opsional)',
-    'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
-    'Waktu Mulai 24H (Opsional)',
-    'Waktu Selesai 24H (Opsional)',
+    'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
+    'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
   ]);
   wsMain['!cols'] = [
     { wch: 16 },
@@ -280,10 +277,8 @@ export function downloadPlottingTemplateXlsx({
     { wch: 36 },
     { wch: 18 },
     { wch: 20 },
-    { wch: 28 },
-    { wch: 28 },
-    { wch: 22 },
-    { wch: 22 },
+    { wch: 36 },
+    { wch: 38 },
   ];
 
   // Sheet 2: Referensi_Sistem (Trigger Kode Induksi, Kode Fasilitator & Tanggal Aktif Sesi)
@@ -369,10 +364,12 @@ export function exportPlottingToXlsx({
       'Link Zoom (Opsional)': p.linkZoom || '-',
       'ID Zoom (Opsional)': p.idZoom || '-',
       'Password Zoom (Opsional)': p.passwordZoom || '-',
-      'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)': p.execDate || '-',
-      'Hari, Tanggal Pelaksanaan (Info)': p.execDate ? formatIndoDateLabel(p.execDate) : '-',
-      'Waktu Mulai 24H (Opsional)': p.execStartTime || '-',
-      'Waktu Selesai 24H (Opsional)': p.execEndTime || '-',
+      'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)': p.execStartAt
+        ? String(p.execStartAt).slice(0, 16).replace('T', ' ')
+        : '-',
+      'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)': p.execEndAt
+        ? String(p.execEndAt).slice(0, 16).replace('T', ' ')
+        : '-',
     };
   });
 
@@ -382,9 +379,8 @@ export function exportPlottingToXlsx({
     'Kode Fasilitator',
     'ID Zoom (Opsional)',
     'Password Zoom (Opsional)',
-    'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
-    'Waktu Mulai 24H (Opsional)',
-    'Waktu Selesai 24H (Opsional)',
+    'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
+    'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
   ]);
   ws['!cols'] = [
     { wch: 16 },
@@ -398,10 +394,8 @@ export function exportPlottingToXlsx({
     { wch: 36 },
     { wch: 18 },
     { wch: 20 },
-    { wch: 28 },
-    { wch: 28 },
-    { wch: 22 },
-    { wch: 22 },
+    { wch: 36 },
+    { wch: 38 },
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Data_Plotting');
@@ -476,6 +470,32 @@ export async function parsePlottingXlsx(
           'passwordZoom'
         )
       );
+      const rawStartAt = cleanOpt(
+        getVal(
+          'Mulai Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
+          'Mulai Pelaksanaan',
+          'exec_start_at',
+          'execStartAt'
+        )
+      );
+      const rawEndAt = cleanOpt(
+        getVal(
+          'Berakhir Pelaksanaan (YYYY-MM-DD HH:mm, Opsional)',
+          'Berakhir Pelaksanaan',
+          'exec_end_at',
+          'execEndAt'
+        )
+      );
+      const normDt = (val) => {
+        if (!val) return '';
+        const m = String(val)
+          .trim()
+          .match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{1,2})[:.](\d{2})/);
+        if (m) return `${m[1]}T${m[2].padStart(2, '0')}:${m[3]}`;
+        return String(val).trim();
+      };
+      const execStartAt = normDt(rawStartAt);
+      const execEndAt = normDt(rawEndAt);
       const execDate = normalizeDateYmd(
         getVal(
           'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
@@ -553,6 +573,13 @@ export async function parsePlottingXlsx(
         errors.push(`Format Waktu Selesai "${execEndTime}" harus 24H (HH:mm)`);
       }
 
+      if (execStartAt && !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(execStartAt)) {
+        errors.push(`Format Mulai Pelaksanaan "${rawStartAt}" harus YYYY-MM-DD HH:mm`);
+      }
+      if (execEndAt && !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(execEndAt)) {
+        errors.push(`Format Berakhir Pelaksanaan "${rawEndAt}" harus YYYY-MM-DD HH:mm`);
+      }
+
       return {
         rowNumber: index + 2,
         induksiKey: induksiKey || matchedInduksi?.code || '-',
@@ -563,6 +590,8 @@ export async function parsePlottingXlsx(
         linkZoom,
         idZoom,
         passwordZoom,
+        execStartAt,
+        execEndAt,
         execDate,
         execStartTime,
         execEndTime,

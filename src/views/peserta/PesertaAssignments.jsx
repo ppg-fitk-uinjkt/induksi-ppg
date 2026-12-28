@@ -154,7 +154,9 @@ export function PesertaAssignments({ induksiId }) {
     const myPlot = data.plotting.find(
       (p) => p.induksiId === asg.induksiId && p.participantId === currentUser?.id
     );
-    const plotDueIso = myPlot?.execDate
+    const plotDueIso = myPlot?.execEndAt
+      ? `${String(myPlot.execEndAt).slice(0, 16)}:00+07:00`
+      : myPlot?.execDate
       ? `${myPlot.execDate}T${
           /^([01]\d|2[0-3]):[0-5]\d$/.test(myPlot.execEndTime || '')
             ? myPlot.execEndTime

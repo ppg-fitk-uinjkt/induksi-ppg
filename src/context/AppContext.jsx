@@ -663,6 +663,8 @@ export function AppProvider({ children }) {
           link_zoom: p.linkZoom || '',
           id_zoom: p.idZoom || '',
           password_zoom: p.passwordZoom || '',
+          exec_start_at: p.execStartAt || '',
+          exec_end_at: p.execEndAt || '',
           exec_date: p.execDate || '',
           exec_start_time: p.execStartTime || '',
           exec_end_time: p.execEndTime || '',
@@ -840,6 +842,8 @@ export function AppProvider({ children }) {
                 link_zoom: p.linkZoom || '',
                 id_zoom: p.idZoom || '',
                 password_zoom: p.passwordZoom || '',
+                exec_start_at: p.execStartAt || '',
+                exec_end_at: p.execEndAt || '',
                 exec_date: p.execDate || '',
                 exec_start_time: p.execStartTime || '',
                 exec_end_time: p.execEndTime || '',
@@ -973,6 +977,14 @@ export function AppProvider({ children }) {
             extras.passwordZoom !== undefined
               ? String(extras.passwordZoom || '').trim()
               : prevPlot?.passwordZoom || '',
+          execStartAt:
+            extras.execStartAt !== undefined
+              ? String(extras.execStartAt || '').trim()
+              : prevPlot?.execStartAt || '',
+          execEndAt:
+            extras.execEndAt !== undefined
+              ? String(extras.execEndAt || '').trim()
+              : prevPlot?.execEndAt || '',
           execDate:
             extras.execDate !== undefined
               ? String(extras.execDate || '').trim()
@@ -1011,6 +1023,8 @@ export function AppProvider({ children }) {
             link_zoom: p.linkZoom || '',
             id_zoom: p.idZoom || '',
             password_zoom: p.passwordZoom || '',
+            exec_start_at: p.execStartAt || '',
+            exec_end_at: p.execEndAt || '',
             exec_date: p.execDate || '',
             exec_start_time: p.execStartTime || '',
             exec_end_time: p.execEndTime || '',
@@ -1047,6 +1061,14 @@ export function AppProvider({ children }) {
           patch.passwordZoom !== undefined
             ? String(patch.passwordZoom || '').trim()
             : target.passwordZoom || '',
+        execStartAt:
+          patch.execStartAt !== undefined
+            ? String(patch.execStartAt || '').trim()
+            : target.execStartAt || '',
+        execEndAt:
+          patch.execEndAt !== undefined
+            ? String(patch.execEndAt || '').trim()
+            : target.execEndAt || '',
         execDate:
           patch.execDate !== undefined ? String(patch.execDate || '').trim() : target.execDate || '',
         execStartTime:
@@ -1074,6 +1096,8 @@ export function AppProvider({ children }) {
           link_zoom: updated.linkZoom || '',
           id_zoom: updated.idZoom || '',
           password_zoom: updated.passwordZoom || '',
+          exec_start_at: updated.execStartAt || '',
+          exec_end_at: updated.execEndAt || '',
           exec_date: updated.execDate || '',
           exec_start_time: updated.execStartTime || '',
           exec_end_time: updated.execEndTime || '',
@@ -1111,6 +1135,14 @@ export function AppProvider({ children }) {
           patch.passwordZoom !== undefined
             ? String(patch.passwordZoom || '').trim()
             : t.passwordZoom || '',
+        execStartAt:
+          patch.execStartAt !== undefined
+            ? String(patch.execStartAt || '').trim()
+            : t.execStartAt || '',
+        execEndAt:
+          patch.execEndAt !== undefined
+            ? String(patch.execEndAt || '').trim()
+            : t.execEndAt || '',
         execDate:
           patch.execDate !== undefined ? String(patch.execDate || '').trim() : t.execDate || '',
         execStartTime:
@@ -1141,6 +1173,8 @@ export function AppProvider({ children }) {
           link_zoom: updated.linkZoom || '',
           id_zoom: updated.idZoom || '',
           password_zoom: updated.passwordZoom || '',
+          exec_start_at: updated.execStartAt || '',
+          exec_end_at: updated.execEndAt || '',
           exec_date: updated.execDate || '',
           exec_start_time: updated.execStartTime || '',
           exec_end_time: updated.execEndTime || '',
@@ -1199,6 +1233,8 @@ export function AppProvider({ children }) {
         linkZoom: String(r.linkZoom || '').trim(),
         idZoom: String(r.idZoom || '').trim(),
         passwordZoom: String(r.passwordZoom || '').trim(),
+        execStartAt: String(r.execStartAt || '').trim(),
+        execEndAt: String(r.execEndAt || '').trim(),
         execDate: String(r.execDate || '').trim(),
         execStartTime: String(r.execStartTime || '').trim(),
         execEndTime: String(r.execEndTime || '').trim(),
@@ -1241,6 +1277,8 @@ export function AppProvider({ children }) {
             link_zoom: p.linkZoom || '',
             id_zoom: p.idZoom || '',
             password_zoom: p.passwordZoom || '',
+            exec_start_at: p.execStartAt || '',
+            exec_end_at: p.execEndAt || '',
             exec_date: p.execDate || '',
             exec_start_time: p.execStartTime || '',
             exec_end_time: p.execEndTime || '',

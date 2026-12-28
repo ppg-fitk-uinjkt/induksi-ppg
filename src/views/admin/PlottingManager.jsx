@@ -127,14 +127,25 @@ export function PlottingManager() {
 
   const openEditPlot = (peserta, plotObj) => {
     setEditPlotModal({ peserta, plotObj });
+    const legacyStart =
+      plotObj?.execDate && plotObj?.execStartTime
+        ? `${plotObj.execDate}T${plotObj.execStartTime}`
+        : plotObj?.execDate
+        ? `${plotObj.execDate}T08:00`
+        : '';
+    const legacyEnd =
+      plotObj?.execDate && plotObj?.execEndTime
+        ? `${plotObj.execDate}T${plotObj.execEndTime}`
+        : plotObj?.execDate
+        ? `${plotObj.execDate}T16:00`
+        : '';
     setEditPlotForm({
       namaKelas: plotObj?.namaKelas || peserta?.kelas || '',
       linkZoom: plotObj?.linkZoom || '',
       idZoom: plotObj?.idZoom || '',
       passwordZoom: plotObj?.passwordZoom || '',
-      execDate: plotObj?.execDate || '',
-      execStartTime: plotObj?.execStartTime || '',
-      execEndTime: plotObj?.execEndTime || '',
+      execStartAt: plotObj?.execStartAt ? String(plotObj.execStartAt).slice(0, 16) : legacyStart,
+      execEndAt: plotObj?.execEndAt ? String(plotObj.execEndAt).slice(0, 16) : legacyEnd,
     });
   };
 
@@ -147,15 +158,28 @@ export function PlottingManager() {
 
   const openEditFas = (fas, fasPlots, classNames, zoomPlot) => {
     setEditFasModal(fas);
-    const schedPlot = fasPlots.find((p) => p.execDate || p.execStartTime || p.execEndTime);
+    const schedPlot = fasPlots.find(
+      (p) => p.execStartAt || p.execEndAt || p.execDate || p.execStartTime || p.execEndTime
+    );
+    const legacyStart =
+      schedPlot?.execDate && schedPlot?.execStartTime
+        ? `${schedPlot.execDate}T${schedPlot.execStartTime}`
+        : schedPlot?.execDate
+        ? `${schedPlot.execDate}T08:00`
+        : '';
+    const legacyEnd =
+      schedPlot?.execDate && schedPlot?.execEndTime
+        ? `${schedPlot.execDate}T${schedPlot.execEndTime}`
+        : schedPlot?.execDate
+        ? `${schedPlot.execDate}T16:00`
+        : '';
     setEditFasForm({
       namaKelas: classNames[0] || '',
       linkZoom: zoomPlot?.linkZoom || '',
       idZoom: zoomPlot?.idZoom || '',
       passwordZoom: zoomPlot?.passwordZoom || '',
-      execDate: schedPlot?.execDate || '',
-      execStartTime: schedPlot?.execStartTime || '',
-      execEndTime: schedPlot?.execEndTime || '',
+      execStartAt: schedPlot?.execStartAt ? String(schedPlot.execStartAt).slice(0, 16) : legacyStart,
+      execEndAt: schedPlot?.execEndAt ? String(schedPlot.execEndAt).slice(0, 16) : legacyEnd,
     });
   };
 
@@ -295,17 +319,21 @@ export function PlottingManager() {
             )
           );
           const zoomPlot = fasPlots.find((p) => p.linkZoom || p.idZoom || p.passwordZoom);
-          const schedPlot = fasPlots.find((p) => p.execDate || p.execStartTime || p.execEndTime);
-          const schedParts = schedPlot?.execDate
-            ? getInduksiScheduleParts(`${schedPlot.execDate}T08:00:00+07:00`)
-            : null;
-          const customPelaksanaan = schedPlot?.execDate
-            ? `${schedParts?.hariTanggal || schedPlot.execDate}${
-                schedPlot.execStartTime || schedPlot.execEndTime
-                  ? ` (${schedPlot.execStartTime || '-'} - ${schedPlot.execEndTime || '-'} WIB)`
-                  : ''
-              }`
-            : '';
+          const schedPlot = fasPlots.find(
+            (p) => p.execStartAt || p.execEndAt || p.execDate || p.execStartTime || p.execEndTime
+          );
+          const customPelaksanaan =
+            schedPlot?.execStartAt || schedPlot?.execEndAt
+              ? `${schedPlot.execStartAt ? formatDateTimeID(schedPlot.execStartAt) : '-'} — ${
+                  schedPlot.execEndAt ? formatDateTimeID(schedPlot.execEndAt) : '-'
+                }`
+              : schedPlot?.execDate
+              ? `${getInduksiScheduleParts(`${schedPlot.execDate}T08:00:00+07:00`).hariTanggal}${
+                  schedPlot.execStartTime || schedPlot.execEndTime
+                    ? ` (${schedPlot.execStartTime || '-'} - ${schedPlot.execEndTime || '-'} WIB)`
+                    : ''
+                }`
+              : '';
           const pelaksanaanText =
             customPelaksanaan ||
             (currentInduksi?.startAt
@@ -682,50 +710,48 @@ export function PlottingManager() {
           </div>
           <div className="pt-2 border-t border-slate-100 space-y-3">
             <p className="text-xs font-extrabold text-slate-700">
-              Jadwal Pelaksanaan &amp; Batas Tugas Mahasiswa (Opsional)
+              Rentang Waktu Pelaksanaan &amp; Batas Tugas Mahasiswa (Opsional)
             </p>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Tanggal Pelaksanaan (Hari, Tanggal, Bulan, Tahun Otomatis)
-              </label>
-              <input
-                type="date"
-                min={(currentInduksi?.startAt || '').slice(0, 10) || undefined}
-                max={(currentInduksi?.endAt || '').slice(0, 10) || undefined}
-                value={editPlotForm.execDate || ''}
-                onChange={(e) => setEditPlotForm((f) => ({ ...f, execDate: e.target.value }))}
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
-              />
-              {editPlotForm.execDate ? (
-                <p className="text-[11px] text-brand-700 font-semibold mt-1">
-                  {getInduksiScheduleParts(`${editPlotForm.execDate}T08:00:00+07:00`).hariTanggal}
-                </p>
-              ) : null}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Waktu Mulai (24H)
+                  Tanggal &amp; Waktu Mulai
                 </label>
                 <input
-                  type="time"
-                  value={editPlotForm.execStartTime || ''}
-                  onChange={(e) =>
-                    setEditPlotForm((f) => ({ ...f, execStartTime: e.target.value }))
-                  }
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                  type="datetime-local"
+                  min={(currentInduksi?.startAt || '').slice(0, 16) || undefined}
+                  max={(currentInduksi?.endAt || '').slice(0, 16) || undefined}
+                  value={editPlotForm.execStartAt || ''}
+                  onChange={(e) => setEditPlotForm((f) => ({ ...f, execStartAt: e.target.value }))}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm"
                 />
+                {editPlotForm.execStartAt ? (
+                  <p className="text-[11px] text-brand-700 font-semibold mt-1">
+                    {formatDateTimeID(editPlotForm.execStartAt)}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Waktu Selesai / Deadline Tugas (24H)
+                  Tanggal &amp; Waktu Berakhir (Deadline Tugas)
                 </label>
                 <input
-                  type="time"
-                  value={editPlotForm.execEndTime || ''}
-                  onChange={(e) => setEditPlotForm((f) => ({ ...f, execEndTime: e.target.value }))}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                  type="datetime-local"
+                  min={
+                    editPlotForm.execStartAt ||
+                    (currentInduksi?.startAt || '').slice(0, 16) ||
+                    undefined
+                  }
+                  max={(currentInduksi?.endAt || '').slice(0, 16) || undefined}
+                  value={editPlotForm.execEndAt || ''}
+                  onChange={(e) => setEditPlotForm((f) => ({ ...f, execEndAt: e.target.value }))}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm"
                 />
+                {editPlotForm.execEndAt ? (
+                  <p className="text-[11px] text-brand-700 font-semibold mt-1">
+                    {formatDateTimeID(editPlotForm.execEndAt)}
+                  </p>
+                ) : null}
               </div>
             </div>
           </div>
@@ -802,56 +828,55 @@ export function PlottingManager() {
           </div>
           <div className="pt-2 border-t border-slate-100 space-y-3">
             <p className="text-xs font-extrabold text-slate-700">
-              Jadwal Pelaksanaan &amp; Acuan Batas Tugas Mahasiswa (Opsional)
+              Rentang Waktu Pelaksanaan &amp; Acuan Batas Tugas Mahasiswa (Opsional)
             </p>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Tanggal Pelaksanaan (Dalam Rentang Sesi)
-              </label>
-              <input
-                type="date"
-                min={(currentInduksi?.startAt || '').slice(0, 10) || undefined}
-                max={(currentInduksi?.endAt || '').slice(0, 10) || undefined}
-                value={editFasForm.execDate || ''}
-                onChange={(e) => setEditFasForm((f) => ({ ...f, execDate: e.target.value }))}
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
-              />
-              {editFasForm.execDate ? (
-                <p className="text-[11px] text-brand-700 font-semibold mt-1">
-                  {getInduksiScheduleParts(`${editFasForm.execDate}T08:00:00+07:00`).hariTanggal}
-                </p>
-              ) : (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Kosongkan untuk tetap mengikuti durasi bawaan sesi/tugas.
-                </p>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Waktu Mulai (24H)
+                  Tanggal &amp; Waktu Mulai
                 </label>
                 <input
-                  type="time"
-                  value={editFasForm.execStartTime || ''}
-                  onChange={(e) =>
-                    setEditFasForm((f) => ({ ...f, execStartTime: e.target.value }))
+                  type="datetime-local"
+                  min={(currentInduksi?.startAt || '').slice(0, 16) || undefined}
+                  max={(currentInduksi?.endAt || '').slice(0, 16) || undefined}
+                  value={editFasForm.execStartAt || ''}
+                  onChange={(e) => setEditFasForm((f) => ({ ...f, execStartAt: e.target.value }))}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm"
+                />
+                {editFasForm.execStartAt ? (
+                  <p className="text-[11px] text-brand-700 font-semibold mt-1">
+                    {formatDateTimeID(editFasForm.execStartAt)}
+                  </p>
+                ) : null}
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Tanggal &amp; Waktu Berakhir (Deadline Tugas)
+                </label>
+                <input
+                  type="datetime-local"
+                  min={
+                    editFasForm.execStartAt ||
+                    (currentInduksi?.startAt || '').slice(0, 16) ||
+                    undefined
                   }
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                  max={(currentInduksi?.endAt || '').slice(0, 16) || undefined}
+                  value={editFasForm.execEndAt || ''}
+                  onChange={(e) => setEditFasForm((f) => ({ ...f, execEndAt: e.target.value }))}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Waktu Selesai / Deadline Tugas (24H)
-                </label>
-                <input
-                  type="time"
-                  value={editFasForm.execEndTime || ''}
-                  onChange={(e) => setEditFasForm((f) => ({ ...f, execEndTime: e.target.value }))}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
-                />
+                {editFasForm.execEndAt ? (
+                  <p className="text-[11px] text-brand-700 font-semibold mt-1">
+                    {formatDateTimeID(editFasForm.execEndAt)}
+                  </p>
+                ) : null}
               </div>
             </div>
+            {!editFasForm.execStartAt && !editFasForm.execEndAt ? (
+              <p className="text-[11px] text-slate-500">
+                Kosongkan untuk tetap mengikuti durasi bawaan sesi/tugas.
+              </p>
+            ) : null}
           </div>
         </form>
       </Modal>
@@ -937,7 +962,9 @@ export function PlottingManager() {
                             ID: {r.idZoom || '-'} • Pass: {r.passwordZoom || '-'}
                           </span>
                           <span className="text-[11px] text-slate-500 block">
-                            {r.execDate
+                            {r.execStartAt || r.execEndAt
+                              ? `${(r.execStartAt || '-').replace('T', ' ')} s/d ${(r.execEndAt || '-').replace('T', ' ')}`
+                              : r.execDate
                               ? `${r.execDate} (${r.execStartTime || '-'} - ${r.execEndTime || '-'})`
                               : '-'}
                           </span>
