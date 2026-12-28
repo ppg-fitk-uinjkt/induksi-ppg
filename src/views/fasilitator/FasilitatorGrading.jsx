@@ -80,11 +80,13 @@ function extractSubmissionItems(row) {
     if (val === undefined || val === null || String(val).trim() === '') return;
     const str = Array.isArray(val) ? val.join(', ') : String(val).trim();
     if (/^https?:\/\//i.test(str) || field.type === 'url') {
+      const accessInfo = sub.answers?._linkAccess?.[str] || null;
       items.push({
         key: `field_${field.id}`,
         label: field.label || 'Link Tugas',
         kind: 'link',
         url: str,
+        accessInfo,
       });
     } else {
       items.push({
@@ -698,7 +700,12 @@ export function FasilitatorGrading({ induksiId }) {
                                 {it.label}
                               </span>
                               {openUrl ? (
-                                <div className="inline-flex items-center gap-1.5 shrink-0">
+                                <div className="inline-flex flex-wrap items-center gap-1.5 shrink-0">
+                                  {it.accessInfo ? (
+                                    <Badge tone={it.accessInfo.accessible ? 'brand' : 'danger'}>
+                                      {it.accessInfo.label}
+                                    </Badge>
+                                  ) : null}
                                   <button
                                     type="button"
                                     onClick={() => setPreviewDoc(it)}

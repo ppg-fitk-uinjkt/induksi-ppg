@@ -21,7 +21,7 @@ var SCHEMAS_ = {
   Plotting: ['id', 'induksi_id', 'facilitator_id', 'participant_id', 'is_ketua_kelas', 'participant_folder_id', 'assigned_at', 'assigned_by'],
   Attendance: ['id', 'induksi_id', 'participant_id', 'mode', 'status', 'recorded_by', 'lat', 'lng', 'accuracy_m', 'distance_m', 'is_within_radius', 'note', 'recorded_at'],
   Assignments: ['id', 'induksi_id', 'code', 'title', 'description', 'due_at', 'max_score', 'max_edits', 'allow_revision', 'status', 'fields_json', 'created_at', 'updated_at'],
-  Submissions: ['id', 'assignment_id', 'induksi_id', 'participant_id', 'answers_json', 'files_json', 'status', 'score', 'feedback', 'grading_history_json', 'edit_count', 'graded_by', 'graded_at', 'submitted_at'],
+  Submissions: ['id', 'assignment_id', 'induksi_id', 'participant_id', 'answers_json', 'files_json', 'folder_url', 'file_links', 'link_access_status', 'status', 'score', 'feedback', 'grading_history_json', 'edit_count', 'graded_by', 'graded_at', 'submitted_at'],
   StudiKasusBank: ['id', 'code', 'title', 'category', 'case_text', 'min_chars', 'max_chars', 'created_at'],
   StudiKasusSchedule: ['id', 'induksi_id', 'facilitator_id', 'paket_id', 'start_at', 'end_at', 'updated_at'],
   BATemplates: ['id', 'induksi_id', 'title', 'header_instansi', 'header_fakultas', 'doc_prefix', 'closing_text', 'extra_fields_json', 'signature_config_json', 'updated_by', 'updated_at'],
@@ -536,7 +536,44 @@ function uploadFilesBatchToParticipantFolder_(payload) {
     };
   });
 
-  return { folder_id: targetFolderId, files: uploaded };
+  return { folder_id: targetFolderId, folder_url: targetFolder.getUrl(), files: uploaded };
+}
+
+function checkLinksAccessibility_(urls) {
+  const list = Array.isArray(urls) ? urls.filter(Boolean) : [];
+  if (list.length === 0) return { results: [] };
+  const reqs = list.map(function (u) {
+    return {
+      url: String(u).trim(),
+      method: 'get',
+      followRedirects: false,
+      muteHttpExceptions: true,
+    };
+  });
+  const responses = UrlFetchApp.fetchAll(reqs);
+  const results = responses.map(function (res, idx) {
+    const rawUrl = String(list[idx]).trim();
+    const code = res.getResponseCode();
+    const headers = res.getAllHeaders ? res.getAllHeaders() : {};
+    const loc = String(headers.Location || headers.location || '');
+    if (code >= 200 && code < 300) {
+      return { url: rawUrl, accessible: true, label: 'Dapat Diakses (Terbuka)' };
+    }
+    if (code >= 300 && code < 400) {
+      if (loc.indexOf('accounts.google.com') >= 0 || loc.indexOf('ServiceLogin') >= 0) {
+        return { url: rawUrl, accessible: false, label: 'Tidak Ada Akses (Privat / Perlu Izin)' };
+      }
+      return { url: rawUrl, accessible: true, label: 'Dapat Diakses (Terbuka)' };
+    }
+    if (code === 401 || code === 403) {
+      return { url: rawUrl, accessible: false, label: 'Tidak Ada Akses (Privat / Perlu Izin)' };
+    }
+    if (code === 404) {
+      return { url: rawUrl, accessible: false, label: 'Link Tidak Ditemukan (404)' };
+    }
+    return { url: rawUrl, accessible: false, label: 'Gagal Akses (HTTP ' + code + ')' };
+  });
+  return { results: results };
 }
 
 function pullParticipantsFromWos_(baseUrl, endpointPath) {
@@ -2107,6 +2144,22 @@ function doPost(e) {
       case 'submission.uploadFilesBatch': {
         const batchUpload = uploadFilesBatchToParticipantFolder_(payload);
         return jsonResponse_(true, 'Seluruh file berhasil diunggah ke folder kelas & peserta di Google Drive', batchUpload);
+      }
+      case 'submission.checkLinks': {
+        const checked = checkLinksAccessibility_(payload.urls || []);
+        return jsonResponse_(true, 'Pemeriksaan akses link selesai', checked);
+      }
+      case 'drive.trashFiles': {
+        const ids = Array.isArray(payload.file_ids) ? payload.file_ids : [];
+        let trashed = 0;
+        ids.forEach(function (fid) {
+          if (!fid) return;
+          try {
+            DriveApp.getFileById(String(fid)).setTrashed(true);
+            trashed++;
+          } catch (e) {}
+        });
+        return jsonResponse_(true, 'File lama dipindahkan ke Sampah', { trashed: trashed });
       }
       default:
         return jsonResponse_(false, 'Action belum dikenal: ' + action);

@@ -1236,6 +1236,9 @@ export function AppProvider({ children }) {
       participant_id: s.participantId,
       answers_json: JSON.stringify(s.answers || {}),
       files_json: JSON.stringify(s.files || []),
+      folder_url: s.folderUrl || '',
+      file_links: s.fileLinks || '',
+      link_access_status: s.linkAccessStatus || '',
       status: s.status || 'submitted',
       score: s.score ?? '',
       feedback: s.feedback || '',
@@ -1342,6 +1345,7 @@ export function AppProvider({ children }) {
       const nextEditCount = existing ? (existing.editCount ?? 0) + 1 : 0;
 
       let finalFiles = Array.isArray(files) ? [...files] : [];
+      let resolvedFolderUrl = existing?.folderUrl || '';
       if (getGasUrl() && finalFiles.length > 0) {
         const toUpload = finalFiles
           .map((f, idx) => ({ f, idx }))
@@ -1379,10 +1383,15 @@ export function AppProvider({ children }) {
                     base64: String(f.dataUrl).split('base64,')[1],
                   },
                 ],
-              }).then((uploadRes) => ({ idx, up: uploadRes?.ok ? uploadRes?.data?.files?.[0] : null }))
+              }).then((uploadRes) => ({
+                idx,
+                folderUrl: uploadRes?.data?.folder_url || '',
+                up: uploadRes?.ok ? uploadRes?.data?.files?.[0] : null,
+              }))
             );
             const results = await Promise.all(uploadPromises);
-            results.forEach(({ idx, up }) => {
+            results.forEach(({ idx, folderUrl, up }) => {
+              if (folderUrl && !resolvedFolderUrl) resolvedFolderUrl = folderUrl;
               if (up?.id) {
                 finalFiles[idx] = {
                   name: up.name || finalFiles[idx].name,
@@ -1401,13 +1410,63 @@ export function AppProvider({ children }) {
         }
       }
 
+      // Hapus file lama di Drive jika peserta mengganti/menghapus file saat edit
+      if (getGasUrl() && existing?.files?.length) {
+        const keptIds = new Set(finalFiles.map((f) => f.driveFileId).filter(Boolean));
+        const removedIds = existing.files
+          .map((f) => f.driveFileId)
+          .filter((id) => id && !keptIds.has(id));
+        if (removedIds.length > 0) {
+          callGasApi('drive.trashFiles', { file_ids: removedIds }).catch(() => {});
+        }
+      }
+
+      // Kumpulkan link URL yang diinput peserta & cek keterbacaan aksesnya
+      const cleanAnswers = { ...(answers || {}) };
+      const urlEntries = Object.entries(cleanAnswers)
+        .filter(([k, v]) => !k.startsWith('_') && typeof v === 'string' && /^https?:\/\//i.test(v.trim()))
+        .map(([k, v]) => ({ fieldId: k, url: v.trim() }));
+
+      let linkAccessStatus = '';
+      if (getGasUrl() && urlEntries.length > 0) {
+        try {
+          const chk = await callGasApi('submission.checkLinks', {
+            urls: urlEntries.map((u) => u.url),
+          });
+          if (chk?.ok && Array.isArray(chk?.data?.results)) {
+            const accessMap = {};
+            const summaryLines = [];
+            chk.data.results.forEach((r, idx) => {
+              accessMap[r.url] = { accessible: r.accessible, label: r.label };
+              summaryLines.push(`${idx + 1}. ${r.url} -> ${r.label}`);
+            });
+            cleanAnswers._linkAccess = accessMap;
+            linkAccessStatus = summaryLines.join('\n');
+          }
+        } catch {
+          // ignore
+        }
+      } else if (finalFiles.some((f) => f.url)) {
+        linkAccessStatus = 'File Drive internal: Dapat Diakses';
+      }
+
+      const fileLinkLines = [
+        ...finalFiles
+          .filter((f) => f.url)
+          .map((f, i) => `${i + 1}. ${f.name}: ${f.url}`),
+        ...urlEntries.map((u, i) => `${finalFiles.length + i + 1}. Link: ${u.url}`),
+      ].join('\n');
+
       const nextSub = {
         id: existing?.id || `sub-${Date.now()}`,
         assignmentId,
         induksiId,
         participantId,
-        answers,
+        answers: cleanAnswers,
         files: finalFiles,
+        folderUrl: resolvedFolderUrl,
+        fileLinks: fileLinkLines,
+        linkAccessStatus,
         status: 'submitted',
         score: existing?.score ?? null,
         feedback: existing?.feedback || '',
