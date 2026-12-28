@@ -1020,6 +1020,63 @@ export function AppProvider({ children }) {
     [data.plotting, data.ketuaKelasByInduksi, currentUser?.id, pushToast, pushToGas]
   );
 
+  const updateFacilitatorPlottingMeta = useCallback(
+    (induksiId, facilitatorId, patch = {}) => {
+      const targets = data.plotting.filter(
+        (p) => p.induksiId === induksiId && p.facilitatorId === facilitatorId
+      );
+      if (targets.length === 0) {
+        pushToast('Belum ada peserta yang diplotting pada Dosen ini.', 'warning');
+        return false;
+      }
+      const targetIds = new Set(targets.map((t) => t.id));
+      const updatedRecords = targets.map((t) => ({
+        ...t,
+        namaKelas:
+          patch.namaKelas !== undefined ? String(patch.namaKelas || '').trim() : t.namaKelas || '',
+        linkZoom:
+          patch.linkZoom !== undefined ? String(patch.linkZoom || '').trim() : t.linkZoom || '',
+        idZoom:
+          patch.idZoom !== undefined ? String(patch.idZoom || '').trim() : t.idZoom || '',
+        passwordZoom:
+          patch.passwordZoom !== undefined
+            ? String(patch.passwordZoom || '').trim()
+            : t.passwordZoom || '',
+      }));
+      const updatedMap = new Map(updatedRecords.map((u) => [u.id, u]));
+
+      setData((prev) => ({
+        ...prev,
+        plotting: prev.plotting.map((p) => (targetIds.has(p.id) ? updatedMap.get(p.id) : p)),
+      }));
+
+      pushToGas('entity.upsertBatch', {
+        sheet: 'Plotting',
+        keyCol: 'id',
+        records: updatedRecords.map((updated) => ({
+          id: updated.id,
+          induksi_id: updated.induksiId,
+          facilitator_id: updated.facilitatorId,
+          participant_id: updated.participantId,
+          nama_kelas: updated.namaKelas || '',
+          link_zoom: updated.linkZoom || '',
+          id_zoom: updated.idZoom || '',
+          password_zoom: updated.passwordZoom || '',
+          is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === updated.participantId,
+          participant_folder_id: updated.participantFolderId || '',
+          assigned_at: updated.assignedAt || nowWibIso(),
+          assigned_by: updated.assignedBy || currentUser?.id || 'adm-1',
+        })),
+      });
+      pushToast(
+        `Kelas & Zoom untuk ${updatedRecords.length} peserta bimbingan berhasil diperbarui.`,
+        'success'
+      );
+      return true;
+    },
+    [data.plotting, data.ketuaKelasByInduksi, currentUser?.id, pushToast, pushToGas]
+  );
+
   const removePlotting = useCallback(
     (induksiId, participantId) => {
       const removed = data.plotting.filter(
@@ -2011,6 +2068,7 @@ export function AppProvider({ children }) {
     syncDriveFoldersForInduksi,
     assignPlotting,
     updatePlottingMeta,
+    updateFacilitatorPlottingMeta,
     removePlotting,
     importPlottingBatch,
     saveAssignment,

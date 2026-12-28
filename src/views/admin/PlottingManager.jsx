@@ -16,7 +16,9 @@ import {
   Pencil,
   Video,
   ExternalLink,
+  CalendarDays,
 } from 'lucide-react';
+import { formatDateTimeID } from '../../utils/geo.js';
 import { useApp } from '../../context/AppContext.jsx';
 import {
   downloadPlottingTemplateXlsx,
@@ -34,6 +36,7 @@ export function PlottingManager() {
     data,
     assignPlotting,
     updatePlottingMeta,
+    updateFacilitatorPlottingMeta,
     removePlotting,
     setKetuaKelas,
     importPlottingBatch,
@@ -61,6 +64,13 @@ export function PlottingManager() {
   });
   const [editPlotModal, setEditPlotModal] = useState(null);
   const [editPlotForm, setEditPlotForm] = useState({
+    namaKelas: '',
+    linkZoom: '',
+    idZoom: '',
+    passwordZoom: '',
+  });
+  const [editFasModal, setEditFasModal] = useState(null);
+  const [editFasForm, setEditFasForm] = useState({
     namaKelas: '',
     linkZoom: '',
     idZoom: '',
@@ -129,6 +139,27 @@ export function PlottingManager() {
     if (!editPlotModal?.peserta) return;
     const ok = updatePlottingMeta(selectedInduksiId, editPlotModal.peserta.id, editPlotForm);
     if (ok) setEditPlotModal(null);
+  };
+
+  const openEditFas = (fas, fasPlots, classNames, zoomPlot) => {
+    setEditFasModal(fas);
+    setEditFasForm({
+      namaKelas: classNames[0] || '',
+      linkZoom: zoomPlot?.linkZoom || '',
+      idZoom: zoomPlot?.idZoom || '',
+      passwordZoom: zoomPlot?.passwordZoom || '',
+    });
+  };
+
+  const handleSaveEditFas = (e) => {
+    e.preventDefault();
+    if (!editFasModal) return;
+    const ok = updateFacilitatorPlottingMeta(
+      selectedInduksiId,
+      editFasModal.id,
+      editFasForm
+    );
+    if (ok) setEditFasModal(null);
   };
 
   const currentInduksi = data.induksiList.find((i) => i.id === selectedInduksiId);
@@ -246,15 +277,90 @@ export function PlottingManager() {
       {/* Ringkasan per Dosen */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {fasilitatorList.map((fas) => {
-          const assignedCount = sessionPlots.filter((p) => p.facilitatorId === fas.id).length;
+          const fasPlots = sessionPlots.filter((p) => p.facilitatorId === fas.id);
+          const assignedCount = fasPlots.length;
+          const classNames = Array.from(
+            new Set(
+              fasPlots
+                .map((p) => p.namaKelas || userMap.get(p.participantId)?.kelas || '')
+                .filter(Boolean)
+            )
+          );
+          const zoomPlot = fasPlots.find((p) => p.linkZoom || p.idZoom || p.passwordZoom);
+          const pelaksanaanText = currentInduksi?.startAt
+            ? `${formatDateTimeID(currentInduksi.startAt)}${
+                currentInduksi?.endAt ? ` — ${formatDateTimeID(currentInduksi.endAt)}` : ''
+              }`
+            : '-';
+
           return (
-            <Card key={fas.id} className="flex items-center justify-between gap-4" padding="p-4">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-sky-700 uppercase">Dosen</p>
-                <p className="text-sm font-bold text-slate-900 truncate mt-0.5">{fas.fullName}</p>
-                <p className="text-xs text-slate-500 truncate">{fas.accountNo}</p>
+            <Card key={fas.id} className="space-y-3" padding="p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-sky-700 uppercase">Dosen</p>
+                  <p className="text-sm font-bold text-slate-900 truncate mt-0.5">{fas.fullName}</p>
+                  <p className="text-xs text-slate-500 truncate">{fas.accountNo}</p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Badge tone="info">{assignedCount} Peserta</Badge>
+                  <button
+                    type="button"
+                    disabled={assignedCount === 0}
+                    onClick={() => openEditFas(fas, fasPlots, classNames, zoomPlot)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:border-brand-300 hover:text-brand-700 disabled:opacity-40 transition-colors"
+                    title={
+                      assignedCount === 0
+                        ? 'Plot peserta terlebih dahulu untuk mengedit kelas & Zoom'
+                        : 'Edit Kelas & Zoom untuk Dosen ini secara manual'
+                    }
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                </div>
               </div>
-              <Badge tone="info">{assignedCount} Peserta</Badge>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pt-2.5 border-t border-slate-100 text-xs">
+                <div className="truncate">
+                  <span className="text-slate-500 font-medium">Kelas: </span>
+                  <span className="font-semibold text-slate-800">
+                    {classNames.length > 0 ? classNames.join(', ') : '-'}
+                  </span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-medium">Link Zoom: </span>
+                  {zoomPlot?.linkZoom ? (
+                    <a
+                      href={zoomPlot.linkZoom}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
+                    >
+                      Buka Link
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : (
+                    <span className="font-semibold text-slate-800">-</span>
+                  )}
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-medium">ID Zoom: </span>
+                  <span className="font-semibold tabular-nums text-slate-800">
+                    {zoomPlot?.idZoom || '-'}
+                  </span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-medium">Password Zoom: </span>
+                  <span className="font-semibold tabular-nums text-slate-800">
+                    {zoomPlot?.passwordZoom || '-'}
+                  </span>
+                </div>
+                <div className="sm:col-span-2 truncate flex items-center gap-1 text-[11px] text-slate-500 pt-0.5">
+                  <CalendarDays className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="font-medium">Pelaksanaan:</span>
+                  <span className="font-semibold text-slate-700 truncate">{pelaksanaanText}</span>
+                </div>
+              </div>
             </Card>
           );
         })}
@@ -549,6 +655,77 @@ export function PlottingManager() {
                 placeholder="ppg2026"
                 value={editPlotForm.passwordZoom}
                 onChange={(e) => setEditPlotForm((f) => ({ ...f, passwordZoom: e.target.value }))}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Edit Kelas & Zoom Manual per Dosen */}
+      <Modal
+        open={Boolean(editFasModal)}
+        onClose={() => setEditFasModal(null)}
+        title={`Edit Kelas & Zoom Dosen — ${editFasModal?.fullName || ''}`}
+        description={`Berlaku untuk seluruh peserta bimbingan Dosen ini pada sesi ${currentInduksi?.code || ''}.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditFasModal(null)}>
+              Batal
+            </Button>
+            <Button type="submit" form="edit-fas-meta-form">
+              Simpan untuk Semua Peserta Dosen Ini
+            </Button>
+          </>
+        }
+      >
+        <form id="edit-fas-meta-form" onSubmit={handleSaveEditFas} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Nama Kelas (Opsional)
+            </label>
+            <input
+              type="text"
+              placeholder="Contoh: PAI-A / Akidah Akhlak 1"
+              value={editFasForm.namaKelas}
+              onChange={(e) => setEditFasForm((f) => ({ ...f, namaKelas: e.target.value }))}
+              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Link Zoom (Opsional)
+            </label>
+            <input
+              type="text"
+              placeholder="https://zoom.us/j/..."
+              value={editFasForm.linkZoom}
+              onChange={(e) => setEditFasForm((f) => ({ ...f, linkZoom: e.target.value }))}
+              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                ID Zoom (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="123 456 7890"
+                value={editFasForm.idZoom}
+                onChange={(e) => setEditFasForm((f) => ({ ...f, idZoom: e.target.value }))}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Password Zoom (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="ppg2026"
+                value={editFasForm.passwordZoom}
+                onChange={(e) => setEditFasForm((f) => ({ ...f, passwordZoom: e.target.value }))}
                 className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
               />
             </div>
