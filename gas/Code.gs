@@ -1589,8 +1589,16 @@ function saveDriveJsonSetting_(key, valueObj) {
   const fileName = '_web_induksi_' + key + '.json';
   const jsonStr = JSON.stringify(valueObj || {});
   const iter = folder.getFilesByName(fileName);
-  if (iter.hasNext()) {
-    iter.next().setContent(jsonStr);
+  let targetFile = null;
+  while (iter.hasNext()) {
+    const f = iter.next();
+    if (!f.isTrashed()) {
+      targetFile = f;
+      break;
+    }
+  }
+  if (targetFile) {
+    targetFile.setContent(jsonStr);
   } else {
     folder.createFile(fileName, jsonStr, MimeType.PLAIN_TEXT);
   }
@@ -1609,8 +1617,16 @@ function readDriveJsonSetting_(key) {
     if (!rootId || !key) return null;
     const folder = DriveApp.getFolderById(rootId);
     const iter = folder.getFilesByName('_web_induksi_' + key + '.json');
-    if (!iter.hasNext()) return null;
-    const raw = iter.next().getBlob().getDataAsString() || 'null';
+    let targetFile = null;
+    while (iter.hasNext()) {
+      const f = iter.next();
+      if (!f.isTrashed()) {
+        targetFile = f;
+        break;
+      }
+    }
+    if (!targetFile) return null;
+    const raw = targetFile.getBlob().getDataAsString() || 'null';
     if (raw.length < 90000) {
       try { cache.put('drive_setting_' + key, raw, 300); } catch (e) {}
     }

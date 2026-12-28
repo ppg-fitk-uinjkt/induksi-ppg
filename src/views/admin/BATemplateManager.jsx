@@ -137,15 +137,19 @@ export function BATemplateManager() {
       displayCode: 'MASTER',
       displayTitle: 'Template Default Global',
     };
-    const sessionItems = Object.entries(data.baTemplatesByInduksi || {}).map(([indId, tplObj]) => {
-      const ind = data.induksiList.find((i) => i.id === indId);
+    const sessionItems = data.induksiList.map((ind) => {
+      const tplObj = data.baTemplatesByInduksi?.[ind.id];
+      const isCustom = Boolean(tplObj && tplObj.followMaster !== true);
       return {
         ...data.baTemplate,
-        ...tplObj,
-        scopeKey: indId,
-        induksiId: indId,
-        displayCode: ind?.code || indId,
-        displayTitle: tplObj.title || `Berita Acara ${ind?.code || ''}`,
+        ...(tplObj || {}),
+        scopeKey: ind.id,
+        induksiId: ind.id,
+        followMaster: !isCustom,
+        displayCode: ind.code,
+        displayTitle: isCustom
+          ? `${tplObj.title || ind.title} (Kustom)`
+          : `${ind.title} (Ikut Master)`,
       };
     });
     return [masterItem, ...sessionItems];

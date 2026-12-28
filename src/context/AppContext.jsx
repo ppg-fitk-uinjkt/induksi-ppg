@@ -1172,14 +1172,25 @@ export function AppProvider({ children }) {
 
   const saveBATemplate = useCallback(
     (template, induksiId = null) => {
+      // Pangkas rawHtml besar jika sudah ada sourceDocId agar selalu muat di Google Sheets Settings & Drive JSON
+      const compactTpl = template?.sourceDocId
+        ? { ...template, rawHtml: '' }
+        : template;
       if (!induksiId) {
-        setData((prev) => ({ ...prev, baTemplate: template }));
-        pushToGas('settings.save', { key: 'baTemplate', value: template });
-        pushToast('Master Template Berita Acara berhasil diperbarui.', 'success');
+        setData((prev) => ({ ...prev, baTemplate: compactTpl }));
+        pushToGas('settings.save', { key: 'baTemplate', value: compactTpl });
+        pushToast('Master Template Berita Acara berhasil diperbarui & disimpan ke database.', 'success');
       } else {
+        const prevMap = data.baTemplatesByInduksi || {};
+        const compactedPrev = Object.fromEntries(
+          Object.entries(prevMap).map(([k, v]) => [
+            k,
+            v?.sourceDocId ? { ...v, rawHtml: '' } : v,
+          ])
+        );
         const nextByInduksi = {
-          ...(data.baTemplatesByInduksi || {}),
-          [induksiId]: template,
+          ...compactedPrev,
+          [induksiId]: { ...compactTpl, followMaster: compactTpl?.followMaster === true ? true : false },
         };
         setData((prev) => ({
           ...prev,
@@ -1187,8 +1198,8 @@ export function AppProvider({ children }) {
         }));
         pushToGas('settings.save', { key: 'baTemplatesByInduksi', value: nextByInduksi });
         pushToast(
-          template?.followMaster === false
-            ? 'Template Berita Acara khusus sesi ini berhasil disimpan.'
+          compactTpl?.followMaster === false
+            ? 'Template Berita Acara khusus sesi ini berhasil disimpan ke database.'
             : 'Sesi ini diatur mengikuti Master Template Berita Acara.',
           'success'
         );
