@@ -1050,6 +1050,7 @@ export function AppProvider({ children }) {
           fields_json: JSON.stringify({
             fields: saved.fields || [],
             gradingMode: saved.gradingMode || 'per_item',
+            rubricEnabled: saved.rubricEnabled !== false,
             rubric: saved.rubric || null,
           }),
           created_at: saved.createdAt,

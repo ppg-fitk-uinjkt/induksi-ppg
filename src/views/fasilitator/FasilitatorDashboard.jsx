@@ -20,7 +20,7 @@ export function FasilitatorDashboard({ onNavigate }) {
     [data.induksiList]
   );
   const [selectedInduksiId, setSelectedInduksiId] = useState(
-    activeSessions[0]?.id || data.induksiList[0]?.id || ''
+    activeSessions[0]?.id || ''
   );
 
   const userMap = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);

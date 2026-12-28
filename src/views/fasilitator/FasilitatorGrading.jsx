@@ -128,7 +128,7 @@ export function FasilitatorGrading({ induksiId }) {
     myPlots.forEach((plot) => {
       const peserta = userMap.get(plot.participantId);
       const induksi = induksiMap.get(plot.induksiId);
-      if (!peserta || !induksi) return;
+      if (!peserta || !induksi || induksi.status !== 'open') return;
 
       const sessionAssignments = data.assignments.filter(
         (a) => a.induksiId === plot.induksiId && a.status === 'published'
