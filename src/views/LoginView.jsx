@@ -16,6 +16,10 @@ export function LoginView() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const isMonitoringPath =
+    typeof window !== 'undefined' &&
+    window.location.pathname.toLowerCase().startsWith('/monitoring');
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -59,7 +63,7 @@ export function LoginView() {
         <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl shadow-elevated p-6 sm:p-8 flex flex-col justify-center gap-6">
           <div className="space-y-2">
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-              Masuk ke Portal Induksi
+              {isMonitoringPath ? 'Masuk ke Portal Monitoring' : 'Masuk ke Portal Induksi'}
             </h2>
             <p className="text-sm text-slate-500">
               Gunakan <strong>Username / Nomor Akun</strong> dan <strong>Password / NIK</strong> Anda untuk masuk.

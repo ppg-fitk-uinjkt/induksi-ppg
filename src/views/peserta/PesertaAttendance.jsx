@@ -1,5 +1,5 @@
 import React from 'react';
-import { UserCheck, CheckCircle2, Clock } from 'lucide-react';
+import { UserCheck, CheckCircle2, Clock, Video, ExternalLink } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { Card } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -72,8 +72,35 @@ export function PesertaAttendance({ induksiId }) {
                   {formatDateTimeID(sesi.startAt)} — {formatDateTimeID(sesi.endAt)}
                 </p>
                 <p>
-                  <span className="font-semibold text-slate-800">Fasilitator:</span>{' '}
+                  <span className="font-semibold text-slate-800">Dosen Pendamping:</span>{' '}
                   {fas?.fullName || 'Menunggu Plotting'}
+                </p>
+                <p>
+                  <span className="font-semibold text-slate-800">Kelas:</span>{' '}
+                  {plot?.namaKelas || currentUser?.kelas || '-'}
+                </p>
+                <p>
+                  <span className="font-semibold text-slate-800">Link Zoom:</span>{' '}
+                  {plot?.linkZoom ? (
+                    <a
+                      href={plot.linkZoom}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-bold text-brand-700 hover:underline"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      Gabung Zoom
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : (
+                    '-'
+                  )}
+                </p>
+                <p>
+                  <span className="font-semibold text-slate-800">ID / Password Zoom:</span>{' '}
+                  <span className="tabular-nums">
+                    {plot?.idZoom || '-'} / {plot?.passwordZoom || '-'}
+                  </span>
                 </p>
               </div>
 

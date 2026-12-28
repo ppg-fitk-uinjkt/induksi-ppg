@@ -22,6 +22,7 @@ import { getInitials } from '../../utils/geo.js';
 
 const ROLE_META = {
   admin: { label: 'Admin', icon: ShieldCheck, badge: 'bg-brand-700 text-white' },
+  monitoring: { label: 'Monitoring', icon: Eye, badge: 'bg-amber-600 text-white' },
   fasilitator: { label: 'Dosen', icon: Users, badge: 'bg-sky-700 text-white' },
   peserta: { label: 'Peserta', icon: GraduationCap, badge: 'bg-brand-600 text-white' },
 };

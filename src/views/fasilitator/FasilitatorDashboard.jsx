@@ -5,6 +5,8 @@ import {
   ClipboardCheck,
   FileText,
   ArrowRight,
+  Video,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { StatCard } from '../../components/ui/StatCard.jsx';
@@ -69,6 +71,23 @@ export function FasilitatorDashboard({ onNavigate }) {
 
   const currentInduksi = data.induksiList.find((i) => i.id === selectedInduksiId);
 
+  const sessionClassZoom = useMemo(() => {
+    const classNames = Array.from(
+      new Set(
+        myPlots
+          .map((p) => p.namaKelas || userMap.get(p.participantId)?.kelas || '')
+          .filter(Boolean)
+      )
+    );
+    const zoomPlot = myPlots.find((p) => p.linkZoom || p.idZoom || p.passwordZoom);
+    return {
+      kelas: classNames.length > 0 ? classNames.join(', ') : '-',
+      linkZoom: zoomPlot?.linkZoom || '',
+      idZoom: zoomPlot?.idZoom || '-',
+      passwordZoom: zoomPlot?.passwordZoom || '-',
+    };
+  }, [myPlots, userMap]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -132,6 +151,45 @@ export function FasilitatorDashboard({ onNavigate }) {
         />
       </div>
 
+      {/* Info Kelas & Zoom Sesi (Opsional dari Plotting) */}
+      <Card padding="p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">Nama Kelas</span>
+            <span className="text-sm font-bold text-slate-900">{sessionClassZoom.kelas}</span>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">Link Zoom</span>
+            {sessionClassZoom.linkZoom ? (
+              <a
+                href={sessionClassZoom.linkZoom}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline truncate max-w-full"
+              >
+                <Video className="w-3.5 h-3.5 shrink-0" />
+                Buka Zoom
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            ) : (
+              <span className="text-sm font-bold text-slate-900">-</span>
+            )}
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">ID Zoom</span>
+            <span className="text-sm font-bold text-slate-900 tabular-nums">
+              {sessionClassZoom.idZoom}
+            </span>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">Password Zoom</span>
+            <span className="text-sm font-bold text-slate-900 tabular-nums">
+              {sessionClassZoom.passwordZoom}
+            </span>
+          </div>
+        </div>
+      </Card>
+
       <Card className="space-y-4">
         <CardHeader
           title={`Tabel Progres Peserta — ${currentInduksi?.code || ''}`}
@@ -158,6 +216,7 @@ export function FasilitatorDashboard({ onNavigate }) {
               <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
                 <tr>
                   <th className="px-4 py-3 text-left">Peserta</th>
+                  <th className="px-4 py-3 text-left">Kelas &amp; Zoom</th>
                   <th className="px-4 py-3 text-left">Kehadiran</th>
                   <th className="px-4 py-3 text-left">Progres Tugas</th>
                   <th className="px-4 py-3 text-left">Nilai Terbaru</th>
@@ -189,6 +248,25 @@ export function FasilitatorDashboard({ onNavigate }) {
                         <p className="text-xs text-slate-500 tabular-nums">
                           {peserta?.accountNo} • {peserta?.prodi}
                         </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs">
+                        <p className="font-semibold text-slate-800">
+                          {plot.namaKelas || peserta?.kelas || '-'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          ID: {plot.idZoom || '-'} • Pass: {plot.passwordZoom || '-'}
+                        </p>
+                        {plot.linkZoom ? (
+                          <a
+                            href={plot.linkZoom}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 hover:underline mt-0.5"
+                          >
+                            Link Zoom
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3.5">
                         {att ? (

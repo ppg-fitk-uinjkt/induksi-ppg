@@ -5,6 +5,8 @@ import {
   Award,
   Users,
   ArrowRight,
+  Video,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { StatCard } from '../../components/ui/StatCard.jsx';
@@ -42,8 +44,16 @@ export function PesertaDashboard({ onNavigate }) {
       ? Math.round(gradedSubs.reduce((acc, s) => acc + Number(s.score || 0), 0) / gradedSubs.length)
       : '-';
 
-  const primaryPlot = myPlots[0];
+  const primaryPlot =
+    myPlots.find((p) => {
+      const ind = data.induksiList.find((i) => i.id === p.induksiId);
+      return ind?.status === 'open';
+    }) || myPlots[0];
   const facilitator = data.users.find((u) => u.id === primaryPlot?.facilitatorId);
+  const displayKelas = primaryPlot?.namaKelas || currentUser?.kelas || '-';
+  const displayLinkZoom = primaryPlot?.linkZoom || '';
+  const displayIdZoom = primaryPlot?.idZoom || '-';
+  const displayPasswordZoom = primaryPlot?.passwordZoom || '-';
   const isKetuaAny = Object.values(data.ketuaKelasByInduksi || {}).includes(currentUser?.id);
   const showKetuaBA = data.induksiList.some((ind) => {
     if (ind.status !== 'open') return false;
@@ -65,7 +75,8 @@ export function PesertaDashboard({ onNavigate }) {
               Halo, {currentUser?.fullName}
             </h2>
             <p className="text-xs sm:text-sm text-white/85">
-              Bidang Studi: {currentUser?.prodi} • Dosen Pendamping:{' '}
+              Bidang Studi: {currentUser?.prodi} • Kelas:{' '}
+              <span className="font-bold text-white">{displayKelas}</span> • Dosen Pendamping:{' '}
               <span className="font-bold text-white">
                 {facilitator?.fullName || 'Menunggu Plotting Admin'}
               </span>
@@ -107,6 +118,43 @@ export function PesertaDashboard({ onNavigate }) {
           </div>
         </div>
       </div>
+
+      {/* Info Kelas & Ruang Zoom Peserta */}
+      <Card padding="p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">Nama Kelas</span>
+            <span className="text-sm font-bold text-slate-900">{displayKelas}</span>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">Link Zoom</span>
+            {displayLinkZoom ? (
+              <a
+                href={displayLinkZoom}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline truncate max-w-full"
+              >
+                <Video className="w-3.5 h-3.5 shrink-0" />
+                Gabung Zoom
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            ) : (
+              <span className="text-sm font-bold text-slate-900">-</span>
+            )}
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">ID Zoom</span>
+            <span className="text-sm font-bold text-slate-900 tabular-nums">{displayIdZoom}</span>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
+            <span className="text-slate-500 font-semibold block">Password Zoom</span>
+            <span className="text-sm font-bold text-slate-900 tabular-nums">
+              {displayPasswordZoom}
+            </span>
+          </div>
+        </div>
+      </Card>
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

@@ -10,6 +10,7 @@ import {
   UserCheck,
   KeyRound,
   Settings,
+  Download,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext.jsx';
 import { ToastContainer } from './components/ui/Toast.jsx';
@@ -34,6 +35,7 @@ import { AdminBACreate } from './views/admin/AdminBACreate.jsx';
 import { AdminAttendanceMonitor } from './views/admin/AdminAttendanceMonitor.jsx';
 import { AdminAttendanceMatrix } from './views/admin/AdminAttendanceMatrix.jsx';
 import { AdminFoldersView } from './views/admin/AdminFoldersView.jsx';
+import { SpecialAccountsManager } from './views/admin/SpecialAccountsManager.jsx';
 import { AdminSettings } from './views/admin/AdminSettings.jsx';
 
 // Fasilitator Views
@@ -55,9 +57,20 @@ function AuthenticatedApp() {
     return new URLSearchParams(window.location.search).get('verify') || '';
   });
 
+  const isMonitoringPath =
+    typeof window !== 'undefined' &&
+    window.location.pathname.toLowerCase().startsWith('/monitoring');
+
   useEffect(() => {
-    setActiveTab('dashboard');
-  }, [currentUser?.id, currentUser?.role]);
+    if (
+      currentUser?.role === 'monitoring' ||
+      (currentUser?.role === 'admin' && isMonitoringPath)
+    ) {
+      setActiveTab('attendance-monitoring');
+    } else {
+      setActiveTab('dashboard');
+    }
+  }, [currentUser?.id, currentUser?.role, isMonitoringPath]);
 
   if (verifyParam) {
     return (
@@ -93,7 +106,52 @@ function AuthenticatedApp() {
   let pageTitle = 'Dashboard';
   let pageSubtitle = 'Portal Web Induksi PPG';
 
-  if (currentUser.role === 'admin') {
+  if (
+    currentUser.role === 'monitoring' ||
+    (currentUser.role === 'admin' && isMonitoringPath)
+  ) {
+    navItems = [
+      { id: 'attendance-monitoring', label: 'Monitor Presensi', icon: MapPin },
+      { id: 'task-monitoring', label: 'Monitor Tugas', icon: ClipboardCheck },
+      { id: 'ba-monitoring', label: 'Monitoring Berita Acara', icon: FileText },
+      { id: 'ba-download', label: 'Unduh Berita Acara', icon: Download },
+    ];
+    const monTitles = {
+      'attendance-monitoring': [
+        'Monitor Presensi',
+        'Pantau kehadiran peserta real-time lintas sesi & Dosen (WIB)',
+      ],
+      'task-monitoring': [
+        'Monitor Tugas',
+        'Pantau seluruh pengumpulan & nilai tugas peserta lintas Dosen',
+      ],
+      'ba-monitoring': [
+        'Monitoring Berita Acara',
+        'Rekap seluruh Berita Acara per kelas & Dosen beserta status email',
+      ],
+      'ba-download': [
+        'Unduh Berita Acara',
+        'Unduh massal atau pilihan Berita Acara dalam bentuk PDF',
+      ],
+    };
+    [pageTitle, pageSubtitle] =
+      monTitles[activeTab] || monTitles['attendance-monitoring'];
+
+    switch (activeTab) {
+      case 'task-monitoring':
+        content = <AdminTaskMonitoring />;
+        break;
+      case 'ba-monitoring':
+        content = <AdminBAMonitoring />;
+        break;
+      case 'ba-download':
+        content = <AdminBADownload />;
+        break;
+      case 'attendance-monitoring':
+      default:
+        content = <AdminAttendanceMonitor />;
+    }
+  } else if (currentUser.role === 'admin') {
     navItems = [
       { id: 'dashboard', label: 'Dashboard Admin', icon: Home },
       {
@@ -139,6 +197,7 @@ function AuthenticatedApp() {
         ],
       },
       { id: 'folders', label: 'Folder Google Drive', icon: FolderTree },
+      { id: 'special-accounts', label: 'Akun Khusus', icon: KeyRound },
       { id: 'settings', label: 'Pengaturan Tema & Favicon', icon: Settings },
     ];
     const titles = {
@@ -158,6 +217,10 @@ function AuthenticatedApp() {
       'ba-template': ['Template Berita Acara', 'Master & per-sesi template {{variabel}} + TTD Behind Text'],
       'ba-download': ['Unduh Berita Acara', 'Unduh massal atau pilihan Berita Acara dalam bentuk PDF'],
       folders: ['Arsip Folder Google Drive', 'Tampilan menyeluruh struktur folder seluruh kegiatan'],
+      'special-accounts': [
+        'Akun Khusus (Admin & Monitoring)',
+        'Kelola akun hak akses penuh (Admin) dan hak akses Monitor (/monitoring) pada sheet Users',
+      ],
       settings: ['Pengaturan Tampilan & Favicon', 'Custom warna tema bebas, skema BA, dan upload/link favicon'],
     };
     [pageTitle, pageSubtitle] = titles[activeTab] || titles.dashboard;
@@ -207,6 +270,9 @@ function AuthenticatedApp() {
         break;
       case 'folders':
         content = <AdminFoldersView />;
+        break;
+      case 'special-accounts':
+        content = <SpecialAccountsManager />;
         break;
       case 'settings':
         content = <AdminSettings />;

@@ -413,11 +413,19 @@ export function AppProvider({ children }) {
         return false;
       }
       const existing = data.users.find((u) => u.id === userPayload.id);
-      const savedUser = existing
+          const rolePrefix =
+            userPayload.role === 'admin'
+              ? 'adm'
+              : userPayload.role === 'monitoring'
+              ? 'mon'
+              : userPayload.role === 'fasilitator'
+              ? 'fas'
+              : 'pes';
+          const savedUser = existing
         ? { ...existing, ...userPayload, accountNo: normalizedNo }
         : {
             ...userPayload,
-            id: userPayload.id || `${userPayload.role === 'fasilitator' ? 'fas' : 'pes'}-${Date.now()}`,
+            id: userPayload.id || `${rolePrefix}-${Date.now()}`,
             accountNo: normalizedNo,
             isActive: userPayload.isActive !== false,
             source: userPayload.source || 'manual',
@@ -616,6 +624,10 @@ export function AppProvider({ children }) {
           induksi_id: p.induksiId,
           facilitator_id: p.facilitatorId,
           participant_id: p.participantId,
+          nama_kelas: p.namaKelas || '',
+          link_zoom: p.linkZoom || '',
+          id_zoom: p.idZoom || '',
+          password_zoom: p.passwordZoom || '',
           is_ketua_kelas: p.participantId === participantId,
           participant_folder_id: p.participantFolderId || '',
           assigned_at: p.assignedAt || nowWibIso(),
@@ -786,6 +798,10 @@ export function AppProvider({ children }) {
                 induksi_id: p.induksiId,
                 facilitator_id: p.facilitatorId,
                 participant_id: p.participantId,
+                nama_kelas: p.namaKelas || '',
+                link_zoom: p.linkZoom || '',
+                id_zoom: p.idZoom || '',
+                password_zoom: p.passwordZoom || '',
                 is_ketua_kelas: data.ketuaKelasByInduksi?.[enriched.id] === p.participantId,
                 participant_folder_id: p.participantFolderId || '',
                 assigned_at: p.assignedAt || nowWibIso(),
@@ -887,19 +903,39 @@ export function AppProvider({ children }) {
   );
 
   const assignPlotting = useCallback(
-    (induksiId, facilitatorId, participantIds) => {
+    (induksiId, facilitatorId, participantIds, extras = {}) => {
       const now = nowWibIso();
       const replacedRows = data.plotting.filter(
         (p) => p.induksiId === induksiId && participantIds.includes(p.participantId)
       );
-      const added = participantIds.map((pid) => ({
-        id: `plt-${induksiId}-${pid}-${Date.now()}`,
-        induksiId,
-        facilitatorId,
-        participantId: pid,
-        assignedAt: now,
-        assignedBy: currentUser?.id || 'adm-1',
-      }));
+      const prevByPid = new Map(replacedRows.map((r) => [r.participantId, r]));
+      const added = participantIds.map((pid) => {
+        const prevPlot = prevByPid.get(pid);
+        return {
+          id: `plt-${induksiId}-${pid}-${Date.now()}`,
+          induksiId,
+          facilitatorId,
+          participantId: pid,
+          namaKelas:
+            extras.namaKelas !== undefined
+              ? String(extras.namaKelas || '').trim()
+              : prevPlot?.namaKelas || '',
+          linkZoom:
+            extras.linkZoom !== undefined
+              ? String(extras.linkZoom || '').trim()
+              : prevPlot?.linkZoom || '',
+          idZoom:
+            extras.idZoom !== undefined
+              ? String(extras.idZoom || '').trim()
+              : prevPlot?.idZoom || '',
+          passwordZoom:
+            extras.passwordZoom !== undefined
+              ? String(extras.passwordZoom || '').trim()
+              : prevPlot?.passwordZoom || '',
+          assignedAt: now,
+          assignedBy: currentUser?.id || 'adm-1',
+        };
+      });
       setData((prev) => {
         const remaining = prev.plotting.filter(
           (p) => !(p.induksiId === induksiId && participantIds.includes(p.participantId))
@@ -918,6 +954,10 @@ export function AppProvider({ children }) {
             induksi_id: p.induksiId,
             facilitator_id: p.facilitatorId,
             participant_id: p.participantId,
+            nama_kelas: p.namaKelas || '',
+            link_zoom: p.linkZoom || '',
+            id_zoom: p.idZoom || '',
+            password_zoom: p.passwordZoom || '',
             is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === p.participantId,
             participant_folder_id: '',
             assigned_at: p.assignedAt,
@@ -926,6 +966,56 @@ export function AppProvider({ children }) {
         });
       }
       pushToast(`${participantIds.length} peserta berhasil diplotting & folder pribadi disiapkan.`, 'success');
+    },
+    [data.plotting, data.ketuaKelasByInduksi, currentUser?.id, pushToast, pushToGas]
+  );
+
+  const updatePlottingMeta = useCallback(
+    (induksiId, participantId, patch = {}) => {
+      const target = data.plotting.find(
+        (p) => p.induksiId === induksiId && p.participantId === participantId
+      );
+      if (!target) {
+        pushToast('Peserta belum diplotting pada sesi ini.', 'warning');
+        return false;
+      }
+      const updated = {
+        ...target,
+        namaKelas:
+          patch.namaKelas !== undefined ? String(patch.namaKelas || '').trim() : target.namaKelas || '',
+        linkZoom:
+          patch.linkZoom !== undefined ? String(patch.linkZoom || '').trim() : target.linkZoom || '',
+        idZoom:
+          patch.idZoom !== undefined ? String(patch.idZoom || '').trim() : target.idZoom || '',
+        passwordZoom:
+          patch.passwordZoom !== undefined
+            ? String(patch.passwordZoom || '').trim()
+            : target.passwordZoom || '',
+      };
+      setData((prev) => ({
+        ...prev,
+        plotting: prev.plotting.map((p) => (p.id === target.id ? updated : p)),
+      }));
+      pushToGas('entity.upsert', {
+        sheet: 'Plotting',
+        keyCol: 'id',
+        record: {
+          id: updated.id,
+          induksi_id: updated.induksiId,
+          facilitator_id: updated.facilitatorId,
+          participant_id: updated.participantId,
+          nama_kelas: updated.namaKelas || '',
+          link_zoom: updated.linkZoom || '',
+          id_zoom: updated.idZoom || '',
+          password_zoom: updated.passwordZoom || '',
+          is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === participantId,
+          participant_folder_id: updated.participantFolderId || '',
+          assigned_at: updated.assignedAt || nowWibIso(),
+          assigned_by: updated.assignedBy || currentUser?.id || 'adm-1',
+        },
+      });
+      pushToast('Informasi Kelas & Zoom peserta berhasil diperbarui.', 'success');
+      return true;
     },
     [data.plotting, data.ketuaKelasByInduksi, currentUser?.id, pushToast, pushToGas]
   );
@@ -966,6 +1056,10 @@ export function AppProvider({ children }) {
         induksiId: r.matchedInduksi.id,
         facilitatorId: r.matchedFas.id,
         participantId: r.matchedPeserta.id,
+        namaKelas: String(r.namaKelas || '').trim(),
+        linkZoom: String(r.linkZoom || '').trim(),
+        idZoom: String(r.idZoom || '').trim(),
+        passwordZoom: String(r.passwordZoom || '').trim(),
         isKetuaKelas: Boolean(r.isKetuaKelas),
         assignedAt: now,
         assignedBy: currentUser?.id || 'adm-1',
@@ -1001,6 +1095,10 @@ export function AppProvider({ children }) {
             induksi_id: p.induksiId,
             facilitator_id: p.facilitatorId,
             participant_id: p.participantId,
+            nama_kelas: p.namaKelas || '',
+            link_zoom: p.linkZoom || '',
+            id_zoom: p.idZoom || '',
+            password_zoom: p.passwordZoom || '',
             is_ketua_kelas: p.isKetuaKelas,
             participant_folder_id: '',
             assigned_at: p.assignedAt,
@@ -1912,6 +2010,7 @@ export function AppProvider({ children }) {
     updateInduksiPatch,
     syncDriveFoldersForInduksi,
     assignPlotting,
+    updatePlottingMeta,
     removePlotting,
     importPlottingBatch,
     saveAssignment,

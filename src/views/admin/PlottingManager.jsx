@@ -13,6 +13,9 @@ import {
   FileSpreadsheet,
   AlertTriangle,
   CheckCircle2,
+  Pencil,
+  Video,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import {
@@ -27,8 +30,15 @@ import { Modal } from '../../components/ui/Modal.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
 
 export function PlottingManager() {
-  const { data, assignPlotting, removePlotting, setKetuaKelas, importPlottingBatch, pushToast } =
-    useApp();
+  const {
+    data,
+    assignPlotting,
+    updatePlottingMeta,
+    removePlotting,
+    setKetuaKelas,
+    importPlottingBatch,
+    pushToast,
+  } = useApp();
   const [selectedInduksiId, setSelectedInduksiId] = useState(data.induksiList[0]?.id || '');
   const fasilitatorList = useMemo(
     () => data.users.filter((u) => u.role === 'fasilitator'),
@@ -43,6 +53,19 @@ export function PlottingManager() {
   const [query, setQuery] = useState('');
   const [importPreview, setImportPreview] = useState([]);
   const [importFileName, setImportFileName] = useState('');
+  const [bulkMeta, setBulkMeta] = useState({
+    namaKelas: '',
+    linkZoom: '',
+    idZoom: '',
+    passwordZoom: '',
+  });
+  const [editPlotModal, setEditPlotModal] = useState(null);
+  const [editPlotForm, setEditPlotForm] = useState({
+    namaKelas: '',
+    linkZoom: '',
+    idZoom: '',
+    passwordZoom: '',
+  });
 
   const sessionPlots = useMemo(
     () => data.plotting.filter((p) => p.induksiId === selectedInduksiId),
@@ -52,6 +75,12 @@ export function PlottingManager() {
   const plotMap = useMemo(() => {
     const map = new Map();
     sessionPlots.forEach((p) => map.set(p.participantId, p.facilitatorId));
+    return map;
+  }, [sessionPlots]);
+
+  const plotObjMap = useMemo(() => {
+    const map = new Map();
+    sessionPlots.forEach((p) => map.set(p.participantId, p));
     return map;
   }, [sessionPlots]);
 
@@ -76,8 +105,30 @@ export function PlottingManager() {
 
   const handleBulkAssign = () => {
     if (!selectedInduksiId || !selectedFasilitatorId || selectedPesertaIds.length === 0) return;
-    assignPlotting(selectedInduksiId, selectedFasilitatorId, selectedPesertaIds);
+    const extras = {};
+    if (bulkMeta.namaKelas.trim()) extras.namaKelas = bulkMeta.namaKelas.trim();
+    if (bulkMeta.linkZoom.trim()) extras.linkZoom = bulkMeta.linkZoom.trim();
+    if (bulkMeta.idZoom.trim()) extras.idZoom = bulkMeta.idZoom.trim();
+    if (bulkMeta.passwordZoom.trim()) extras.passwordZoom = bulkMeta.passwordZoom.trim();
+    assignPlotting(selectedInduksiId, selectedFasilitatorId, selectedPesertaIds, extras);
     setSelectedPesertaIds([]);
+  };
+
+  const openEditPlot = (peserta, plotObj) => {
+    setEditPlotModal({ peserta, plotObj });
+    setEditPlotForm({
+      namaKelas: plotObj?.namaKelas || peserta?.kelas || '',
+      linkZoom: plotObj?.linkZoom || '',
+      idZoom: plotObj?.idZoom || '',
+      passwordZoom: plotObj?.passwordZoom || '',
+    });
+  };
+
+  const handleSaveEditPlot = (e) => {
+    e.preventDefault();
+    if (!editPlotModal?.peserta) return;
+    const ok = updatePlottingMeta(selectedInduksiId, editPlotModal.peserta.id, editPlotForm);
+    if (ok) setEditPlotModal(null);
   };
 
   const currentInduksi = data.induksiList.find((i) => i.id === selectedInduksiId);
@@ -250,6 +301,38 @@ export function PlottingManager() {
           </div>
         </div>
 
+        {/* Opsional: Set Nama Kelas & Info Zoom saat Bulk Plotting */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 rounded-2xl bg-slate-50/70 border border-dashed border-slate-200">
+          <input
+            type="text"
+            placeholder="Nama Kelas (Opsional)"
+            value={bulkMeta.namaKelas}
+            onChange={(e) => setBulkMeta((m) => ({ ...m, namaKelas: e.target.value }))}
+            className="h-9 px-3 text-xs rounded-xl border border-slate-200 bg-white"
+          />
+          <input
+            type="text"
+            placeholder="Link Zoom (Opsional)"
+            value={bulkMeta.linkZoom}
+            onChange={(e) => setBulkMeta((m) => ({ ...m, linkZoom: e.target.value }))}
+            className="h-9 px-3 text-xs rounded-xl border border-slate-200 bg-white"
+          />
+          <input
+            type="text"
+            placeholder="ID Zoom (Opsional)"
+            value={bulkMeta.idZoom}
+            onChange={(e) => setBulkMeta((m) => ({ ...m, idZoom: e.target.value }))}
+            className="h-9 px-3 text-xs rounded-xl border border-slate-200 bg-white"
+          />
+          <input
+            type="text"
+            placeholder="Password Zoom (Opsional)"
+            value={bulkMeta.passwordZoom}
+            onChange={(e) => setBulkMeta((m) => ({ ...m, passwordZoom: e.target.value }))}
+            className="h-9 px-3 text-xs rounded-xl border border-slate-200 bg-white"
+          />
+        </div>
+
         <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
@@ -258,6 +341,8 @@ export function PlottingManager() {
                 <th className="px-4 py-3 text-left">Nomor Akun</th>
                 <th className="px-4 py-3 text-left">Nama Peserta</th>
                 <th className="px-4 py-3 text-left">Bidang Studi</th>
+                <th className="px-4 py-3 text-left">Nama Kelas</th>
+                <th className="px-4 py-3 text-left">Info Zoom</th>
                 <th className="px-4 py-3 text-left">Dosen Pendamping</th>
                 <th className="px-4 py-3 text-left">Peran Kelas (BA)</th>
                 <th className="px-4 py-3 text-left">Folder Drive</th>
@@ -266,10 +351,13 @@ export function PlottingManager() {
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {filteredPeserta.map((p) => {
-                const fasId = plotMap.get(p.id);
+                const plotObj = plotObjMap.get(p.id);
+                const fasId = plotObj?.facilitatorId;
                 const fas = fasId ? userMap.get(fasId) : null;
                 const checked = selectedPesertaIds.includes(p.id);
                 const isKetua = data.ketuaKelasByInduksi?.[selectedInduksiId] === p.id;
+                const kelasDisplay = plotObj?.namaKelas || p.kelas || '-';
+                const hasZoom = Boolean(plotObj?.linkZoom || plotObj?.idZoom || plotObj?.passwordZoom);
                 return (
                   <tr key={p.id} className={checked ? 'bg-brand-50/40' : 'hover:bg-slate-50/70'}>
                     <td className="px-4 py-3">
@@ -291,6 +379,32 @@ export function PlottingManager() {
                     </td>
                     <td className="px-4 py-3 font-bold text-slate-900">{p.fullName}</td>
                     <td className="px-4 py-3 text-slate-600">{p.prodi}</td>
+                    <td className="px-4 py-3 text-slate-700 font-medium">{kelasDisplay}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {hasZoom ? (
+                        <div className="space-y-0.5">
+                          {plotObj?.linkZoom ? (
+                            <a
+                              href={plotObj.linkZoom}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
+                            >
+                              <Video className="w-3 h-3" />
+                              Link Zoom
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          ) : (
+                            <span className="text-slate-400">Link: -</span>
+                          )}
+                          <p className="tabular-nums text-[11px] text-slate-500">
+                            ID: {plotObj?.idZoom || '-'} • Pass: {plotObj?.passwordZoom || '-'}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       {fas ? (
                         <Badge tone="brand">{fas.fullName}</Badge>
@@ -328,20 +442,35 @@ export function PlottingManager() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       {fas ? (
-                        <button
-                          type="button"
-                          onClick={() => removePlotting(selectedInduksiId, p.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          title="Hapus dari sesi ini"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditPlot(p, plotObj)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-brand-700 hover:bg-brand-50 transition-colors"
+                            title="Edit Nama Kelas & Info Zoom"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removePlotting(selectedInduksiId, p.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="Hapus dari sesi ini"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       ) : (
                         <Button
                           size="sm"
                           variant="soft"
                           onClick={() =>
-                            assignPlotting(selectedInduksiId, selectedFasilitatorId, [p.id])
+                            assignPlotting(selectedInduksiId, selectedFasilitatorId, [p.id], {
+                              namaKelas: bulkMeta.namaKelas.trim() || p.kelas || '',
+                              linkZoom: bulkMeta.linkZoom.trim(),
+                              idZoom: bulkMeta.idZoom.trim(),
+                              passwordZoom: bulkMeta.passwordZoom.trim(),
+                            })
                           }
                         >
                           Plot
@@ -355,6 +484,77 @@ export function PlottingManager() {
           </table>
         </div>
       </Card>
+
+      {/* Modal Edit Nama Kelas & Info Zoom */}
+      <Modal
+        open={Boolean(editPlotModal)}
+        onClose={() => setEditPlotModal(null)}
+        title={`Edit Kelas & Zoom — ${editPlotModal?.peserta?.fullName || ''}`}
+        description={`Sesi: ${currentInduksi?.code || ''} • Seluruh kolom bersifat opsional.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditPlotModal(null)}>
+              Batal
+            </Button>
+            <Button type="submit" form="edit-plot-meta-form">
+              Simpan Perubahan
+            </Button>
+          </>
+        }
+      >
+        <form id="edit-plot-meta-form" onSubmit={handleSaveEditPlot} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Nama Kelas (Opsional)
+            </label>
+            <input
+              type="text"
+              placeholder="Contoh: PAI-A / Kelas 1"
+              value={editPlotForm.namaKelas}
+              onChange={(e) => setEditPlotForm((f) => ({ ...f, namaKelas: e.target.value }))}
+              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Link Zoom (Opsional)
+            </label>
+            <input
+              type="text"
+              placeholder="https://zoom.us/j/..."
+              value={editPlotForm.linkZoom}
+              onChange={(e) => setEditPlotForm((f) => ({ ...f, linkZoom: e.target.value }))}
+              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                ID Zoom (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="123 456 7890"
+                value={editPlotForm.idZoom}
+                onChange={(e) => setEditPlotForm((f) => ({ ...f, idZoom: e.target.value }))}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Password Zoom (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="ppg2026"
+                value={editPlotForm.passwordZoom}
+                onChange={(e) => setEditPlotForm((f) => ({ ...f, passwordZoom: e.target.value }))}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+          </div>
+        </form>
+      </Modal>
 
       {/* Modal Preview & Validasi Trigger Import Excel Plotting */}
       {(() => {
@@ -405,6 +605,7 @@ export function PlottingManager() {
                       <th className="px-3 py-2.5 text-left">Induksi (Trigger)</th>
                       <th className="px-3 py-2.5 text-left">Peserta</th>
                       <th className="px-3 py-2.5 text-left">Fasilitator (Trigger)</th>
+                      <th className="px-3 py-2.5 text-left">Kelas &amp; Zoom</th>
                       <th className="px-3 py-2.5 text-left">Peran</th>
                       <th className="px-3 py-2.5 text-left">Status Validasi</th>
                     </tr>
@@ -427,6 +628,14 @@ export function PlottingManager() {
                           {r.matchedFas ? (
                             <span className="text-slate-500 block">{r.matchedFas.fullName}</span>
                           ) : null}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">
+                          <span className="font-semibold text-slate-800 block">
+                            {r.namaKelas || '-'}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            ID: {r.idZoom || '-'} • Pass: {r.passwordZoom || '-'}
+                          </span>
                         </td>
                         <td className="px-3 py-2">
                           {r.isKetuaKelas ? <Badge tone="warning">Ketua Kelas</Badge> : 'Peserta'}

@@ -18,7 +18,7 @@
 var SCHEMAS_ = {
   Users: ['id', 'account_no', 'nim', 'password_hash', 'nik_last4', 'full_name', 'role', 'email', 'prodi', 'kelas', 'nama_wali_kelas', 'nomor_wali_kelas', 'source', 'is_active', 'created_at'],
   Induksi: ['id', 'code', 'title', 'description', 'start_at', 'end_at', 'location_name', 'lat', 'lng', 'radius_m', 'attendance_mode', 'ba_reporter_scheme', 'task_folder_url', 'recording_folder_url', 'kelas_task_urls_json', 'kelas_recording_urls_json', 'status', 'drive_folder_id', 'tasks_folder_id', 'ba_folder_id', 'created_by'],
-  Plotting: ['id', 'induksi_id', 'facilitator_id', 'participant_id', 'is_ketua_kelas', 'participant_folder_id', 'assigned_at', 'assigned_by'],
+  Plotting: ['id', 'induksi_id', 'facilitator_id', 'participant_id', 'nama_kelas', 'link_zoom', 'id_zoom', 'password_zoom', 'is_ketua_kelas', 'participant_folder_id', 'assigned_at', 'assigned_by'],
   Attendance: ['id', 'induksi_id', 'participant_id', 'mode', 'status', 'recorded_by', 'lat', 'lng', 'accuracy_m', 'distance_m', 'is_within_radius', 'note', 'recorded_at'],
   Assignments: ['id', 'induksi_id', 'code', 'title', 'description', 'due_at', 'max_score', 'max_edits', 'allow_revision', 'status', 'fields_json', 'created_at', 'updated_at'],
   Submissions: ['id', 'assignment_id', 'induksi_id', 'participant_id', 'answers_json', 'files_json', 'folder_url', 'file_links', 'link_access_status', 'status', 'score', 'nilai_akhir', 'feedback', 'grading_history_json', 'edit_count', 'graded_by', 'graded_at', 'submitted_at'],
@@ -1242,6 +1242,8 @@ const TEXT_NUMBER_COLS_ = {
   nim: true,
   nik_last4: true,
   nomor_wali_kelas: true,
+  id_zoom: true,
+  password_zoom: true,
   doc_number: true,
   code: true,
   induksi_id: true,
@@ -1569,6 +1571,10 @@ function pullAllDatabase_() {
       induksiId: r.induksi_id,
       facilitatorId: r.facilitator_id,
       participantId: r.participant_id,
+      namaKelas: String(r.nama_kelas || ''),
+      linkZoom: String(r.link_zoom || ''),
+      idZoom: String(r.id_zoom || ''),
+      passwordZoom: String(r.password_zoom || ''),
       participantFolderId: r.participant_folder_id || '',
     };
   });

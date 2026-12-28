@@ -99,7 +99,28 @@ const PLOTTING_HEADERS = [
   'Kode Fasilitator',
   'Nama Fasilitator (Opsional)',
   'Peran Kelas (Opsional)',
+  'Nama Kelas (Opsional)',
+  'Link Zoom (Opsional)',
+  'ID Zoom (Opsional)',
+  'Password Zoom (Opsional)',
 ];
+
+function forceTextColumns(ws, headers, textHeaders = []) {
+  if (!ws || !ws['!ref']) return;
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  textHeaders.forEach((th) => {
+    const colIdx = headers.indexOf(th);
+    if (colIdx < 0) return;
+    for (let r = range.s.r + 1; r <= range.e.r; r++) {
+      const addr = XLSX.utils.encode_cell({ r, c: colIdx });
+      if (ws[addr]) {
+        ws[addr].t = 's';
+        ws[addr].z = '@';
+        ws[addr].v = String(ws[addr].v ?? '');
+      }
+    }
+  });
+}
 
 /**
  * Mengunduh Template Excel Plotting yang sudah tertanam trigger sistem:
@@ -118,14 +139,15 @@ export function downloadPlottingTemplateXlsx({
   const plotMap = new Map(
     existingPlotting
       .filter((p) => !selectedInduksi || p.induksiId === selectedInduksi.id)
-      .map((p) => [p.participantId, p.facilitatorId])
+      .map((p) => [p.participantId, p])
   );
 
   const targetInduksi = selectedInduksi || induksiList[0];
   const rows =
     participants.length > 0
       ? participants.map((p) => {
-          const fasId = plotMap.get(p.id);
+          const plotObj = plotMap.get(p.id);
+          const fasId = plotObj?.facilitatorId;
           const fas = fasId ? fasMap.get(fasId) : null;
           const isKetua =
             targetInduksi && ketuaKelasByInduksi?.[targetInduksi.id] === p.id;
@@ -137,6 +159,10 @@ export function downloadPlottingTemplateXlsx({
             'Kode Fasilitator': fas?.accountNo || facilitators[0]?.accountNo || 'FAS001',
             'Nama Fasilitator (Opsional)': fas?.fullName || facilitators[0]?.fullName || '',
             'Peran Kelas (Opsional)': isKetua ? 'Ketua Kelas' : '',
+            'Nama Kelas (Opsional)': plotObj?.namaKelas || p.kelas || '',
+            'Link Zoom (Opsional)': plotObj?.linkZoom || '',
+            'ID Zoom (Opsional)': plotObj?.idZoom || '',
+            'Password Zoom (Opsional)': plotObj?.passwordZoom || '',
           };
         })
       : [
@@ -148,10 +174,20 @@ export function downloadPlottingTemplateXlsx({
             'Kode Fasilitator': facilitators[0]?.accountNo || 'FAS001',
             'Nama Fasilitator (Opsional)': facilitators[0]?.fullName || '',
             'Peran Kelas (Opsional)': 'Ketua Kelas',
+            'Nama Kelas (Opsional)': 'Kelas A',
+            'Link Zoom (Opsional)': 'https://zoom.us/j/1234567890',
+            'ID Zoom (Opsional)': '123 456 7890',
+            'Password Zoom (Opsional)': 'ppg2026',
           },
         ];
 
   const wsMain = XLSX.utils.json_to_sheet(rows, { header: PLOTTING_HEADERS });
+  forceTextColumns(wsMain, PLOTTING_HEADERS, [
+    'Nomor Akun Peserta',
+    'Kode Fasilitator',
+    'ID Zoom (Opsional)',
+    'Password Zoom (Opsional)',
+  ]);
   wsMain['!cols'] = [
     { wch: 16 },
     { wch: 32 },
@@ -160,6 +196,10 @@ export function downloadPlottingTemplateXlsx({
     { wch: 18 },
     { wch: 28 },
     { wch: 22 },
+    { wch: 22 },
+    { wch: 36 },
+    { wch: 18 },
+    { wch: 20 },
   ];
 
   // Sheet 2: Referensi_Sistem (Trigger Kode Induksi & Kode Fasilitator yang aktif di sistem)
@@ -215,10 +255,20 @@ export function exportPlottingToXlsx({
       'Kode Fasilitator': fas?.accountNo || '-',
       'Nama Fasilitator (Opsional)': fas?.fullName || '-',
       'Peran Kelas (Opsional)': isKetua ? 'Ketua Kelas' : 'Peserta',
+      'Nama Kelas (Opsional)': p.namaKelas || pes?.kelas || '-',
+      'Link Zoom (Opsional)': p.linkZoom || '-',
+      'ID Zoom (Opsional)': p.idZoom || '-',
+      'Password Zoom (Opsional)': p.passwordZoom || '-',
     };
   });
 
   const ws = XLSX.utils.json_to_sheet(rows, { header: PLOTTING_HEADERS });
+  forceTextColumns(ws, PLOTTING_HEADERS, [
+    'Nomor Akun Peserta',
+    'Kode Fasilitator',
+    'ID Zoom (Opsional)',
+    'Password Zoom (Opsional)',
+  ]);
   ws['!cols'] = [
     { wch: 16 },
     { wch: 32 },
@@ -227,6 +277,10 @@ export function exportPlottingToXlsx({
     { wch: 18 },
     { wch: 28 },
     { wch: 22 },
+    { wch: 22 },
+    { wch: 36 },
+    { wch: 18 },
+    { wch: 20 },
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Data_Plotting');
@@ -281,6 +335,26 @@ export async function parsePlottingXlsx(
       );
       const fasNameOptional = getVal('Nama Fasilitator (Opsional)', 'Nama Fasilitator');
       const roleClass = getVal('Peran Kelas (Opsional)', 'Peran Kelas', 'Peran').toLowerCase();
+      const cleanOpt = (v) => (v === '-' ? '' : v);
+      const namaKelas = cleanOpt(
+        getVal('Nama Kelas (Opsional)', 'Nama Kelas', 'Kelas', 'nama_kelas', 'namaKelas')
+      );
+      const linkZoom = cleanOpt(
+        getVal('Link Zoom (Opsional)', 'Link Zoom', 'Zoom Link', 'link_zoom', 'linkZoom')
+      );
+      const idZoom = cleanOpt(
+        getVal('ID Zoom (Opsional)', 'ID Zoom', 'Zoom ID', 'id_zoom', 'idZoom')
+      );
+      const passwordZoom = cleanOpt(
+        getVal(
+          'Password Zoom (Opsional)',
+          'Password Zoom',
+          'Passcode Zoom',
+          'Zoom Password',
+          'password_zoom',
+          'passwordZoom'
+        )
+      );
 
       // Match Induksi trigger
       let matchedInduksi = null;
@@ -320,6 +394,10 @@ export async function parsePlottingXlsx(
         pesertaAcc,
         fasKey: fasLookup || '-',
         isKetuaKelas: roleClass.includes('ketua'),
+        namaKelas,
+        linkZoom,
+        idZoom,
+        passwordZoom,
         matchedInduksi,
         matchedPeserta,
         matchedFas,
