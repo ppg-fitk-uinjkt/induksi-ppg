@@ -614,7 +614,8 @@ export function FasilitatorGrading({ induksiId }) {
         {gradeRow ? (
           <form id="fas-grade-form" onSubmit={handleSaveGrade} className="space-y-5">
             {/* Rubrik Penilaian Acuan (Hanya Tampil Jika Diaktifkan Admin) */}
-            {gradeRow.assignment.rubricEnabled !== false ? (() => {
+            {gradeRow.assignment.rubricEnabled !== false &&
+            gradeRow.assignment.rubricEnabled !== 'false' ? (() => {
               const activeRubric =
                 gradeRow.assignment.rubric?.rows?.length > 0
                   ? gradeRow.assignment.rubric
@@ -768,7 +769,7 @@ export function FasilitatorGrading({ induksiId }) {
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-600 uppercase">
-                Umpan Balik / Catatan Fasilitator
+                Umpan Balik / Catatan Dosen
               </label>
               <textarea
                 rows={3}
