@@ -18,7 +18,7 @@ import {
   ExternalLink,
   CalendarDays,
 } from 'lucide-react';
-import { formatDateTimeID } from '../../utils/geo.js';
+import { formatDateTimeID, getInduksiScheduleParts } from '../../utils/geo.js';
 import { useApp } from '../../context/AppContext.jsx';
 import {
   downloadPlottingTemplateXlsx,
@@ -131,6 +131,9 @@ export function PlottingManager() {
       linkZoom: plotObj?.linkZoom || '',
       idZoom: plotObj?.idZoom || '',
       passwordZoom: plotObj?.passwordZoom || '',
+      execDate: plotObj?.execDate || '',
+      execStartTime: plotObj?.execStartTime || '',
+      execEndTime: plotObj?.execEndTime || '',
     });
   };
 
@@ -143,11 +146,15 @@ export function PlottingManager() {
 
   const openEditFas = (fas, fasPlots, classNames, zoomPlot) => {
     setEditFasModal(fas);
+    const schedPlot = fasPlots.find((p) => p.execDate || p.execStartTime || p.execEndTime);
     setEditFasForm({
       namaKelas: classNames[0] || '',
       linkZoom: zoomPlot?.linkZoom || '',
       idZoom: zoomPlot?.idZoom || '',
       passwordZoom: zoomPlot?.passwordZoom || '',
+      execDate: schedPlot?.execDate || '',
+      execStartTime: schedPlot?.execStartTime || '',
+      execEndTime: schedPlot?.execEndTime || '',
     });
   };
 
@@ -287,11 +294,24 @@ export function PlottingManager() {
             )
           );
           const zoomPlot = fasPlots.find((p) => p.linkZoom || p.idZoom || p.passwordZoom);
-          const pelaksanaanText = currentInduksi?.startAt
-            ? `${formatDateTimeID(currentInduksi.startAt)}${
-                currentInduksi?.endAt ? ` — ${formatDateTimeID(currentInduksi.endAt)}` : ''
+          const schedPlot = fasPlots.find((p) => p.execDate || p.execStartTime || p.execEndTime);
+          const schedParts = schedPlot?.execDate
+            ? getInduksiScheduleParts(`${schedPlot.execDate}T08:00:00+07:00`)
+            : null;
+          const customPelaksanaan = schedPlot?.execDate
+            ? `${schedParts?.hariTanggal || schedPlot.execDate}${
+                schedPlot.execStartTime || schedPlot.execEndTime
+                  ? ` (${schedPlot.execStartTime || '-'} - ${schedPlot.execEndTime || '-'} WIB)`
+                  : ''
               }`
-            : '-';
+            : '';
+          const pelaksanaanText =
+            customPelaksanaan ||
+            (currentInduksi?.startAt
+              ? `${formatDateTimeID(currentInduksi.startAt)}${
+                  currentInduksi?.endAt ? ` — ${formatDateTimeID(currentInduksi.endAt)}` : ''
+                }`
+              : '-');
 
           return (
             <Card key={fas.id} className="space-y-3" padding="p-4">
@@ -659,6 +679,55 @@ export function PlottingManager() {
               />
             </div>
           </div>
+          <div className="pt-2 border-t border-slate-100 space-y-3">
+            <p className="text-xs font-extrabold text-slate-700">
+              Jadwal Pelaksanaan &amp; Batas Tugas Mahasiswa (Opsional)
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Tanggal Pelaksanaan (Hari, Tanggal, Bulan, Tahun Otomatis)
+              </label>
+              <input
+                type="date"
+                min={(currentInduksi?.startAt || '').slice(0, 10) || undefined}
+                max={(currentInduksi?.endAt || '').slice(0, 10) || undefined}
+                value={editPlotForm.execDate || ''}
+                onChange={(e) => setEditPlotForm((f) => ({ ...f, execDate: e.target.value }))}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+              />
+              {editPlotForm.execDate ? (
+                <p className="text-[11px] text-brand-700 font-semibold mt-1">
+                  {getInduksiScheduleParts(`${editPlotForm.execDate}T08:00:00+07:00`).hariTanggal}
+                </p>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Waktu Mulai (24H)
+                </label>
+                <input
+                  type="time"
+                  value={editPlotForm.execStartTime || ''}
+                  onChange={(e) =>
+                    setEditPlotForm((f) => ({ ...f, execStartTime: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Waktu Selesai / Deadline Tugas (24H)
+                </label>
+                <input
+                  type="time"
+                  value={editPlotForm.execEndTime || ''}
+                  onChange={(e) => setEditPlotForm((f) => ({ ...f, execEndTime: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+            </div>
+          </div>
         </form>
       </Modal>
 
@@ -728,6 +797,59 @@ export function PlottingManager() {
                 onChange={(e) => setEditFasForm((f) => ({ ...f, passwordZoom: e.target.value }))}
                 className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
               />
+            </div>
+          </div>
+          <div className="pt-2 border-t border-slate-100 space-y-3">
+            <p className="text-xs font-extrabold text-slate-700">
+              Jadwal Pelaksanaan &amp; Acuan Batas Tugas Mahasiswa (Opsional)
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Tanggal Pelaksanaan (Dalam Rentang Sesi)
+              </label>
+              <input
+                type="date"
+                min={(currentInduksi?.startAt || '').slice(0, 10) || undefined}
+                max={(currentInduksi?.endAt || '').slice(0, 10) || undefined}
+                value={editFasForm.execDate || ''}
+                onChange={(e) => setEditFasForm((f) => ({ ...f, execDate: e.target.value }))}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+              />
+              {editFasForm.execDate ? (
+                <p className="text-[11px] text-brand-700 font-semibold mt-1">
+                  {getInduksiScheduleParts(`${editFasForm.execDate}T08:00:00+07:00`).hariTanggal}
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Kosongkan untuk tetap mengikuti durasi bawaan sesi/tugas.
+                </p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Waktu Mulai (24H)
+                </label>
+                <input
+                  type="time"
+                  value={editFasForm.execStartTime || ''}
+                  onChange={(e) =>
+                    setEditFasForm((f) => ({ ...f, execStartTime: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Waktu Selesai / Deadline Tugas (24H)
+                </label>
+                <input
+                  type="time"
+                  value={editFasForm.execEndTime || ''}
+                  onChange={(e) => setEditFasForm((f) => ({ ...f, execEndTime: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
             </div>
           </div>
         </form>
@@ -810,8 +932,13 @@ export function PlottingManager() {
                           <span className="font-semibold text-slate-800 block">
                             {r.namaKelas || '-'}
                           </span>
-                          <span className="text-[11px] text-slate-500">
+                          <span className="text-[11px] text-slate-500 block">
                             ID: {r.idZoom || '-'} • Pass: {r.passwordZoom || '-'}
+                          </span>
+                          <span className="text-[11px] text-slate-500 block">
+                            {r.execDate
+                              ? `${r.execDate} (${r.execStartTime || '-'} - ${r.execEndTime || '-'})`
+                              : '-'}
                           </span>
                         </td>
                         <td className="px-3 py-2">

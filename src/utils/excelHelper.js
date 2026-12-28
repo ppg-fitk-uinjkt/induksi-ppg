@@ -103,7 +103,72 @@ const PLOTTING_HEADERS = [
   'Link Zoom (Opsional)',
   'ID Zoom (Opsional)',
   'Password Zoom (Opsional)',
+  'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
+  'Hari, Tanggal Pelaksanaan (Info)',
+  'Waktu Mulai 24H (Opsional)',
+  'Waktu Selesai 24H (Opsional)',
 ];
+
+const INDO_DAYS_ = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const INDO_MONTHS_ = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function formatIndoDateLabel(ymd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ''))) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(dt.getTime())) return '';
+  return `${INDO_DAYS_[dt.getUTCDay()]}, ${d} ${INDO_MONTHS_[m - 1]} ${y}`;
+}
+
+function listSessionDates(ind) {
+  const s = String(ind?.startAt || '').slice(0, 10);
+  const e = String(ind?.endAt || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return [];
+  const endStr = /^\d{4}-\d{2}-\d{2}$/.test(e) ? e : s;
+  const startDt = new Date(`${s}T00:00:00Z`);
+  const endDt = new Date(`${endStr}T00:00:00Z`);
+  if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime())) return [];
+  const out = [];
+  for (let t = startDt.getTime(); t <= endDt.getTime() && out.length < 31; t += 86400000) {
+    const iso = new Date(t).toISOString().slice(0, 10);
+    out.push({ ymd: iso, label: formatIndoDateLabel(iso) });
+  }
+  return out;
+}
+
+function normalizeDateYmd(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s === '-') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return s;
+}
+
+function normalizeTime24(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s === '-') return '';
+  const hm = s.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
+  if (hm) {
+    return `${hm[1].padStart(2, '0')}:${hm[2]}`;
+  }
+  return s;
+}
 
 function forceTextColumns(ws, headers, textHeaders = []) {
   if (!ws || !ws['!ref']) return;
@@ -163,6 +228,12 @@ export function downloadPlottingTemplateXlsx({
             'Link Zoom (Opsional)': plotObj?.linkZoom || '',
             'ID Zoom (Opsional)': plotObj?.idZoom || '',
             'Password Zoom (Opsional)': plotObj?.passwordZoom || '',
+            'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)': plotObj?.execDate || '',
+            'Hari, Tanggal Pelaksanaan (Info)': plotObj?.execDate
+              ? formatIndoDateLabel(plotObj.execDate)
+              : '',
+            'Waktu Mulai 24H (Opsional)': plotObj?.execStartTime || '',
+            'Waktu Selesai 24H (Opsional)': plotObj?.execEndTime || '',
           };
         })
       : [
@@ -178,6 +249,12 @@ export function downloadPlottingTemplateXlsx({
             'Link Zoom (Opsional)': 'https://zoom.us/j/1234567890',
             'ID Zoom (Opsional)': '123 456 7890',
             'Password Zoom (Opsional)': 'ppg2026',
+            'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)': (targetInduksi?.startAt || '').slice(0, 10),
+            'Hari, Tanggal Pelaksanaan (Info)': formatIndoDateLabel(
+              (targetInduksi?.startAt || '').slice(0, 10)
+            ),
+            'Waktu Mulai 24H (Opsional)': '08:00',
+            'Waktu Selesai 24H (Opsional)': '16:00',
           },
         ];
 
@@ -187,6 +264,9 @@ export function downloadPlottingTemplateXlsx({
     'Kode Fasilitator',
     'ID Zoom (Opsional)',
     'Password Zoom (Opsional)',
+    'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
+    'Waktu Mulai 24H (Opsional)',
+    'Waktu Selesai 24H (Opsional)',
   ]);
   wsMain['!cols'] = [
     { wch: 16 },
@@ -200,19 +280,46 @@ export function downloadPlottingTemplateXlsx({
     { wch: 36 },
     { wch: 18 },
     { wch: 20 },
+    { wch: 28 },
+    { wch: 28 },
+    { wch: 22 },
+    { wch: 22 },
   ];
 
-  // Sheet 2: Referensi_Sistem (Trigger Kode Induksi & Kode Fasilitator yang aktif di sistem)
-  const maxLen = Math.max(induksiList.length, facilitators.length, 1);
+  // Sheet 2: Referensi_Sistem (Trigger Kode Induksi, Kode Fasilitator & Tanggal Aktif Sesi)
+  const sessionDateRows = [];
+  induksiList.forEach((ind) => {
+    const dates = listSessionDates(ind);
+    if (dates.length === 0) {
+      sessionDateRows.push({
+        code: ind.code,
+        ymd: '',
+        label: '-',
+      });
+    } else {
+      dates.forEach((d) => {
+        sessionDateRows.push({
+          code: ind.code,
+          ymd: d.ymd,
+          label: d.label,
+        });
+      });
+    }
+  });
+  const maxLen = Math.max(induksiList.length, facilitators.length, sessionDateRows.length, 1);
   const refRows = Array.from({ length: maxLen }, (_, idx) => {
     const ind = induksiList[idx];
     const fas = facilitators[idx];
+    const sd = sessionDateRows[idx];
     return {
       'Kode Induksi (Trigger)': ind?.code || '',
       'Nama Induksi': ind?.title || '',
       'Status Induksi': ind ? (ind.status === 'open' ? 'AKTIF' : 'NON-AKTIF') : '',
       'Kode Fasilitator (Trigger)': fas?.accountNo || '',
       'Nama Fasilitator': fas?.fullName || '',
+      'Sesi (Trigger Tanggal)': sd?.code || '',
+      'Tanggal Aktif (YYYY-MM-DD)': sd?.ymd || '',
+      'Hari, Tanggal (Trigger)': sd?.label || '',
     };
   });
 
@@ -223,6 +330,9 @@ export function downloadPlottingTemplateXlsx({
     { wch: 16 },
     { wch: 24 },
     { wch: 30 },
+    { wch: 20 },
+    { wch: 24 },
+    { wch: 28 },
   ];
 
   const wb = XLSX.utils.book_new();
@@ -259,6 +369,10 @@ export function exportPlottingToXlsx({
       'Link Zoom (Opsional)': p.linkZoom || '-',
       'ID Zoom (Opsional)': p.idZoom || '-',
       'Password Zoom (Opsional)': p.passwordZoom || '-',
+      'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)': p.execDate || '-',
+      'Hari, Tanggal Pelaksanaan (Info)': p.execDate ? formatIndoDateLabel(p.execDate) : '-',
+      'Waktu Mulai 24H (Opsional)': p.execStartTime || '-',
+      'Waktu Selesai 24H (Opsional)': p.execEndTime || '-',
     };
   });
 
@@ -268,6 +382,9 @@ export function exportPlottingToXlsx({
     'Kode Fasilitator',
     'ID Zoom (Opsional)',
     'Password Zoom (Opsional)',
+    'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
+    'Waktu Mulai 24H (Opsional)',
+    'Waktu Selesai 24H (Opsional)',
   ]);
   ws['!cols'] = [
     { wch: 16 },
@@ -281,6 +398,10 @@ export function exportPlottingToXlsx({
     { wch: 36 },
     { wch: 18 },
     { wch: 20 },
+    { wch: 28 },
+    { wch: 28 },
+    { wch: 22 },
+    { wch: 22 },
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Data_Plotting');
@@ -355,6 +476,33 @@ export async function parsePlottingXlsx(
           'passwordZoom'
         )
       );
+      const execDate = normalizeDateYmd(
+        getVal(
+          'Tanggal Pelaksanaan (YYYY-MM-DD, Opsional)',
+          'Tanggal Pelaksanaan',
+          'Tanggal',
+          'exec_date',
+          'execDate'
+        )
+      );
+      const execStartTime = normalizeTime24(
+        getVal(
+          'Waktu Mulai 24H (Opsional)',
+          'Waktu Mulai',
+          'Jam Mulai',
+          'exec_start_time',
+          'execStartTime'
+        )
+      );
+      const execEndTime = normalizeTime24(
+        getVal(
+          'Waktu Selesai 24H (Opsional)',
+          'Waktu Selesai',
+          'Jam Selesai',
+          'exec_end_time',
+          'execEndTime'
+        )
+      );
 
       // Match Induksi trigger
       let matchedInduksi = null;
@@ -387,6 +535,23 @@ export async function parsePlottingXlsx(
       if (!matchedPeserta) errors.push(`Peserta "${pesertaAcc || '-'}" tidak ditemukan`);
       if (!matchedFas)
         errors.push(`Fasilitator "${fasLookup || '-'}" belum dibuat di menu Akun Fasilitator`);
+      if (execDate) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(execDate)) {
+          errors.push(`Format Tanggal Pelaksanaan "${execDate}" harus YYYY-MM-DD`);
+        } else if (matchedInduksi) {
+          const sYmd = String(matchedInduksi.startAt || '').slice(0, 10);
+          const eYmd = String(matchedInduksi.endAt || '').slice(0, 10);
+          if (sYmd && eYmd && (execDate < sYmd || execDate > eYmd)) {
+            errors.push(`Tanggal ${execDate} di luar rentang sesi ${matchedInduksi.code} (${sYmd} s/d ${eYmd})`);
+          }
+        }
+      }
+      if (execStartTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(execStartTime)) {
+        errors.push(`Format Waktu Mulai "${execStartTime}" harus 24H (HH:mm)`);
+      }
+      if (execEndTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(execEndTime)) {
+        errors.push(`Format Waktu Selesai "${execEndTime}" harus 24H (HH:mm)`);
+      }
 
       return {
         rowNumber: index + 2,
@@ -398,6 +563,9 @@ export async function parsePlottingXlsx(
         linkZoom,
         idZoom,
         passwordZoom,
+        execDate,
+        execStartTime,
+        execEndTime,
         matchedInduksi,
         matchedPeserta,
         matchedFas,

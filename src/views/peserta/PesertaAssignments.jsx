@@ -151,13 +151,29 @@ export function PesertaAssignments({ induksiId }) {
   const getEffectiveDueForAssignment = (asg, skCtx) => {
     if (!asg) return null;
     const induksi = data.induksiList.find((i) => i.id === asg.induksiId);
-    if (!skCtx) return asg.dueAt;
+    const myPlot = data.plotting.find(
+      (p) => p.induksiId === asg.induksiId && p.participantId === currentUser?.id
+    );
+    const plotDueIso = myPlot?.execDate
+      ? `${myPlot.execDate}T${
+          /^([01]\d|2[0-3]):[0-5]\d$/.test(myPlot.execEndTime || '')
+            ? myPlot.execEndTime
+            : '23:59'
+        }:00+07:00`
+      : null;
+
+    if (!skCtx) return plotDueIso || asg.dueAt;
     const durationMin = skCtx.schedule?.durationMinutes ?? 30;
     const startedAt = getSkStartedAt(asg.id);
     if (startedAt) {
-      return msToWibIso(startedAt + durationMin * 60000);
+      const skEndMs = startedAt + durationMin * 60000;
+      if (plotDueIso) {
+        const plotEndMs = new Date(plotDueIso).getTime();
+        if (!Number.isNaN(plotEndMs)) return msToWibIso(Math.min(skEndMs, plotEndMs));
+      }
+      return msToWibIso(skEndMs);
     }
-    return induksi?.endAt || asg.dueAt;
+    return plotDueIso || induksi?.endAt || asg.dueAt;
   };
 
   const openAssignment = (asg) => {

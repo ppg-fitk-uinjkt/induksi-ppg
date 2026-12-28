@@ -663,6 +663,9 @@ export function AppProvider({ children }) {
           link_zoom: p.linkZoom || '',
           id_zoom: p.idZoom || '',
           password_zoom: p.passwordZoom || '',
+          exec_date: p.execDate || '',
+          exec_start_time: p.execStartTime || '',
+          exec_end_time: p.execEndTime || '',
           is_ketua_kelas: p.participantId === participantId,
           participant_folder_id: p.participantFolderId || '',
           assigned_at: p.assignedAt || nowWibIso(),
@@ -837,6 +840,9 @@ export function AppProvider({ children }) {
                 link_zoom: p.linkZoom || '',
                 id_zoom: p.idZoom || '',
                 password_zoom: p.passwordZoom || '',
+                exec_date: p.execDate || '',
+                exec_start_time: p.execStartTime || '',
+                exec_end_time: p.execEndTime || '',
                 is_ketua_kelas: data.ketuaKelasByInduksi?.[enriched.id] === p.participantId,
                 participant_folder_id: p.participantFolderId || '',
                 assigned_at: p.assignedAt || nowWibIso(),
@@ -967,6 +973,18 @@ export function AppProvider({ children }) {
             extras.passwordZoom !== undefined
               ? String(extras.passwordZoom || '').trim()
               : prevPlot?.passwordZoom || '',
+          execDate:
+            extras.execDate !== undefined
+              ? String(extras.execDate || '').trim()
+              : prevPlot?.execDate || '',
+          execStartTime:
+            extras.execStartTime !== undefined
+              ? String(extras.execStartTime || '').trim()
+              : prevPlot?.execStartTime || '',
+          execEndTime:
+            extras.execEndTime !== undefined
+              ? String(extras.execEndTime || '').trim()
+              : prevPlot?.execEndTime || '',
           assignedAt: now,
           assignedBy: currentUser?.id || 'adm-1',
         };
@@ -993,6 +1011,9 @@ export function AppProvider({ children }) {
             link_zoom: p.linkZoom || '',
             id_zoom: p.idZoom || '',
             password_zoom: p.passwordZoom || '',
+            exec_date: p.execDate || '',
+            exec_start_time: p.execStartTime || '',
+            exec_end_time: p.execEndTime || '',
             is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === p.participantId,
             participant_folder_id: '',
             assigned_at: p.assignedAt,
@@ -1026,6 +1047,16 @@ export function AppProvider({ children }) {
           patch.passwordZoom !== undefined
             ? String(patch.passwordZoom || '').trim()
             : target.passwordZoom || '',
+        execDate:
+          patch.execDate !== undefined ? String(patch.execDate || '').trim() : target.execDate || '',
+        execStartTime:
+          patch.execStartTime !== undefined
+            ? String(patch.execStartTime || '').trim()
+            : target.execStartTime || '',
+        execEndTime:
+          patch.execEndTime !== undefined
+            ? String(patch.execEndTime || '').trim()
+            : target.execEndTime || '',
       };
       setData((prev) => ({
         ...prev,
@@ -1043,6 +1074,9 @@ export function AppProvider({ children }) {
           link_zoom: updated.linkZoom || '',
           id_zoom: updated.idZoom || '',
           password_zoom: updated.passwordZoom || '',
+          exec_date: updated.execDate || '',
+          exec_start_time: updated.execStartTime || '',
+          exec_end_time: updated.execEndTime || '',
           is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === participantId,
           participant_folder_id: updated.participantFolderId || '',
           assigned_at: updated.assignedAt || nowWibIso(),
@@ -1077,6 +1111,16 @@ export function AppProvider({ children }) {
           patch.passwordZoom !== undefined
             ? String(patch.passwordZoom || '').trim()
             : t.passwordZoom || '',
+        execDate:
+          patch.execDate !== undefined ? String(patch.execDate || '').trim() : t.execDate || '',
+        execStartTime:
+          patch.execStartTime !== undefined
+            ? String(patch.execStartTime || '').trim()
+            : t.execStartTime || '',
+        execEndTime:
+          patch.execEndTime !== undefined
+            ? String(patch.execEndTime || '').trim()
+            : t.execEndTime || '',
       }));
       const updatedMap = new Map(updatedRecords.map((u) => [u.id, u]));
 
@@ -1097,6 +1141,9 @@ export function AppProvider({ children }) {
           link_zoom: updated.linkZoom || '',
           id_zoom: updated.idZoom || '',
           password_zoom: updated.passwordZoom || '',
+          exec_date: updated.execDate || '',
+          exec_start_time: updated.execStartTime || '',
+          exec_end_time: updated.execEndTime || '',
           is_ketua_kelas: data.ketuaKelasByInduksi?.[induksiId] === updated.participantId,
           participant_folder_id: updated.participantFolderId || '',
           assigned_at: updated.assignedAt || nowWibIso(),
@@ -1152,6 +1199,9 @@ export function AppProvider({ children }) {
         linkZoom: String(r.linkZoom || '').trim(),
         idZoom: String(r.idZoom || '').trim(),
         passwordZoom: String(r.passwordZoom || '').trim(),
+        execDate: String(r.execDate || '').trim(),
+        execStartTime: String(r.execStartTime || '').trim(),
+        execEndTime: String(r.execEndTime || '').trim(),
         isKetuaKelas: Boolean(r.isKetuaKelas),
         assignedAt: now,
         assignedBy: currentUser?.id || 'adm-1',
@@ -1191,6 +1241,9 @@ export function AppProvider({ children }) {
             link_zoom: p.linkZoom || '',
             id_zoom: p.idZoom || '',
             password_zoom: p.passwordZoom || '',
+            exec_date: p.execDate || '',
+            exec_start_time: p.execStartTime || '',
+            exec_end_time: p.execEndTime || '',
             is_ketua_kelas: p.isKetuaKelas,
             participant_folder_id: '',
             assigned_at: p.assignedAt,
