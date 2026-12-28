@@ -289,6 +289,37 @@ export function FasilitatorGrading({ induksiId }) {
   const gradingFixEntry = (data.fixations || {})[`${targetIndId}::${currentUser?.id}`];
   const isGradingFixed = Boolean(gradingFixEntry?.gradingFixedAt);
 
+  const targetSessionRows = useMemo(
+    () => allRows.filter((r) => r.induksi.id === targetIndId),
+    [allRows, targetIndId]
+  );
+  const targetGradedCount = targetSessionRows.filter((r) => r.status === 'graded').length;
+  const targetUngradedSubmittedCount = targetSessionRows.filter(
+    (r) => r.status === 'submitted'
+  ).length;
+  const targetNotSubmittedCount = targetSessionRows.filter(
+    (r) => r.status === 'not_submitted'
+  ).length;
+
+  const handleRequestFixasiGrading = () => {
+    if (!targetIndId) return;
+    if (targetSessionRows.length > 0 && targetGradedCount === 0) {
+      pushToast(
+        'Belum ada tugas yang dinilai sama sekali. Minimal harus ada tugas yang dinilai sebelum Fixasi Tugas.',
+        'warning'
+      );
+      return;
+    }
+    if (targetUngradedSubmittedCount > 0) {
+      pushToast(
+        `Masih ada ${targetUngradedSubmittedCount} tugas yang sudah dikumpulkan mahasiswa tetapi belum dinilai. Harap nilai seluruh tugas yang masuk terlebih dahulu.`,
+        'warning'
+      );
+      return;
+    }
+    setFixConfirmOpen(true);
+  };
+
   const handleConfirmFixasiGrading = () => {
     if (!targetIndId) return;
     fixateSessionData(targetIndId, currentUser?.id, 'grading');
@@ -346,7 +377,7 @@ export function FasilitatorGrading({ induksiId }) {
               size="sm"
               variant="danger"
               icon={Lock}
-              onClick={() => setFixConfirmOpen(true)}
+              onClick={handleRequestFixasiGrading}
             >
               Fixasi Tugas
             </Button>
@@ -965,6 +996,11 @@ export function FasilitatorGrading({ induksiId }) {
             <strong>tidak dapat diubah atau diedit kembali</strong>.
           </p>
           <p>Fixasi Tugas diperlukan sebelum Anda dapat melanjutkan ke Preview Berita Acara.</p>
+          {targetNotSubmittedCount > 0 ? (
+            <p className="text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2">
+              Catatan: Terdapat {targetNotSubmittedCount} entri tugas yang belum dikumpulkan oleh mahasiswa — Fixasi tetap diperbolehkan karena seluruh tugas yang masuk ({targetGradedCount}) sudah dinilai.
+            </p>
+          ) : null}
         </div>
       </Modal>
     </div>

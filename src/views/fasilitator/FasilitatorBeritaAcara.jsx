@@ -554,11 +554,52 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const fixationEntry = (data.fixations || {})[`${effectiveInduksiId}::${currentUser?.id}`];
   const isAttendanceFixed = Boolean(fixationEntry?.attendanceFixedAt);
   const isGradingFixed = Boolean(fixationEntry?.gradingFixedAt);
-  const isReadyForPreview = isAttendanceFixed && isGradingFixed;
+
+  const gradingAudit = useMemo(() => {
+    const sessionAssignments = data.assignments.filter(
+      (a) =>
+        a.induksiId === effectiveInduksiId &&
+        (a.status === 'published' || a.status === 'closed')
+    );
+    const myParticipantIds = new Set(
+      data.plotting
+        .filter((p) => p.induksiId === effectiveInduksiId && p.facilitatorId === currentUser?.id)
+        .map((p) => p.participantId)
+    );
+    const mySubs = data.submissions.filter(
+      (s) => s.induksiId === effectiveInduksiId && myParticipantIds.has(s.participantId)
+    );
+    const gradedCount = mySubs.filter(
+      (s) => s.status === 'graded' || (s.score !== null && s.score !== undefined)
+    ).length;
+    const ungradedSubmittedCount = mySubs.filter((s) => s.status === 'submitted').length;
+    const hasAssignments = sessionAssignments.length > 0;
+    let blockReason = '';
+    if (hasAssignments && gradedCount === 0) {
+      blockReason =
+        'Belum ada tugas yang dinilai sama sekali pada sesi ini. Nilai tugas mahasiswa terlebih dahulu sebelum membuat Berita Acara.';
+    } else if (hasAssignments && ungradedSubmittedCount > 0) {
+      blockReason = `Masih ada ${ungradedSubmittedCount} tugas yang sudah dikumpulkan mahasiswa tetapi belum dinilai. Harap nilai seluruh tugas yang masuk sebelum generate Berita Acara.`;
+    }
+    return {
+      hasAssignments,
+      gradedCount,
+      ungradedSubmittedCount,
+      hasBlocker: Boolean(blockReason),
+      blockReason,
+    };
+  }, [data.assignments, data.plotting, data.submissions, effectiveInduksiId, currentUser?.id]);
+
+  const isReadyForPreview =
+    isAttendanceFixed && isGradingFixed && !gradingAudit.hasBlocker;
 
   const validateStep2 = () => {
     if (!signatureData) {
       pushToast('Silakan buat atau unggah Tanda Tangan terlebih dahulu sebelum ke Preview Lengkap.', 'warning');
+      return false;
+    }
+    if (gradingAudit.hasBlocker) {
+      pushToast(gradingAudit.blockReason, 'warning');
       return false;
     }
     if (!isAttendanceFixed || !isGradingFixed) {
@@ -838,8 +879,14 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                     Syarat Sebelum Lanjut ke Tahap 3 (Preview Lengkap):
                   </p>
                   <p className="text-xs leading-relaxed">
-                    Presensi dan Penilaian Tugas pada sesi ini wajib <strong>difixasi</strong> terlebih dahulu sebelum Berita Acara dapat dipreview &amp; diterbitkan. Data yang sudah difixasi tidak dapat diedit kembali.
+                    Presensi dan Penilaian Tugas pada sesi ini wajib dinilai &amp;{' '}
+                    <strong>difixasi</strong> terlebih dahulu sebelum Berita Acara dapat dipreview &amp; diterbitkan. Data yang sudah difixasi tidak dapat diedit kembali.
                   </p>
+                  {gradingAudit.hasBlocker ? (
+                    <p className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                      {gradingAudit.blockReason}
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Badge tone={isAttendanceFixed ? 'brand' : 'danger'}>
                       Presensi: {isAttendanceFixed ? 'Sudah Difixasi' : 'Belum Difixasi'}
@@ -847,6 +894,16 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                     <Badge tone={isGradingFixed ? 'brand' : 'danger'}>
                       Tugas: {isGradingFixed ? 'Sudah Difixasi' : 'Belum Difixasi'}
                     </Badge>
+                    {gradingAudit.hasAssignments ? (
+                      <Badge tone={gradingAudit.hasBlocker ? 'danger' : 'brand'}>
+                        Penilaian Masuk:{' '}
+                        {gradingAudit.gradedCount === 0
+                          ? 'Belum Dinilai Sama Sekali'
+                          : gradingAudit.ungradedSubmittedCount > 0
+                          ? `${gradingAudit.ungradedSubmittedCount} Menunggu Nilai`
+                          : `${gradingAudit.gradedCount} Sudah Dinilai`}
+                      </Badge>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
