@@ -208,12 +208,12 @@ export function AppProvider({ children }) {
           if (res?.ok && res?.data?.user) {
             const remoteUser = res.data.user;
             setData((prev) => {
-              const exists = prev.users.some(
-                (u) => u.accountNo.toLowerCase() === remoteUser.accountNo.toLowerCase()
+              const filtered = prev.users.filter(
+                (u) =>
+                  u.id !== remoteUser.id &&
+                  u.accountNo.toLowerCase() !== remoteUser.accountNo.toLowerCase()
               );
-              return exists
-                ? prev
-                : { ...prev, users: [...prev.users, remoteUser] };
+              return { ...prev, users: [remoteUser, ...filtered] };
             });
             setCurrentUserId(remoteUser.id);
             pushToast(`Selamat datang, ${remoteUser.fullName}!`, 'success');
