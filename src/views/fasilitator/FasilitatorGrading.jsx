@@ -59,11 +59,13 @@ function extractSubmissionItems(row) {
   const asg = row?.assignment;
   if (!sub || !asg) return [];
   const items = [];
+  const fieldMap = new Map((asg.fields || []).map((f) => [f.id, f]));
 
   (sub.files || []).forEach((f, idx) => {
+    const parentField = f.fieldId ? fieldMap.get(f.fieldId) : null;
     items.push({
       key: `file_${idx}_${f.name}`,
-      label: f.name || `File ${idx + 1}`,
+      label: parentField ? `${parentField.label} — ${f.name}` : (f.name || `File ${idx + 1}`),
       kind: 'file',
       url: f.url || '',
       dataUrl: f.dataUrl || '',
@@ -83,6 +85,13 @@ function extractSubmissionItems(row) {
         label: field.label || 'Link Tugas',
         kind: 'link',
         url: str,
+      });
+    } else {
+      items.push({
+        key: `field_${field.id}`,
+        label: field.label || 'Jawaban Tugas',
+        kind: 'text',
+        answerText: str,
       });
     }
   });
@@ -190,8 +199,8 @@ export function FasilitatorGrading({ induksiId }) {
   };
 
   const gradeRowItems = useMemo(() => extractSubmissionItems(gradeRow), [gradeRow]);
-  const isPerItemMode =
-    (gradeRow?.assignment?.gradingMode || 'per_item') === 'per_item' && gradeRowItems.length > 0;
+  const isPerItemConfig = (gradeRow?.assignment?.gradingMode || 'per_item') === 'per_item';
+  const isPerItemMode = isPerItemConfig && gradeRowItems.length > 0;
 
   const handleItemScoreChange = (key, val) => {
     const next = { ...itemScores, [key]: val };
@@ -595,7 +604,7 @@ export function FasilitatorGrading({ induksiId }) {
         description={
           gradeRow
             ? `Nomor Akun: ${gradeRow.peserta.accountNo} • Sistem: ${
-                isPerItemMode ? 'Nilai per Item (Rata-rata)' : 'Nilai Keseluruhan'
+                isPerItemConfig ? 'Nilai per Item (Rata-rata)' : 'Nilai Keseluruhan'
               }`
             : ''
         }
@@ -665,67 +674,92 @@ export function FasilitatorGrading({ induksiId }) {
               );
             })() : null}
 
-            {/* Penilaian Per Item File/Link jika mode per_item */}
-            {isPerItemMode ? (
-              <div className="space-y-2.5 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <p className="text-xs font-extrabold uppercase text-slate-700">
-                  Nilai &amp; Catatan Per File / Link ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
-                </p>
-                <div className="space-y-2.5">
-                  {gradeRowItems.map((it, idx) => (
-                    <div
-                      key={it.key}
-                      className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xs font-bold text-slate-400 tabular-nums">
-                            {idx + 1}.
-                          </span>
-                          <span className="text-xs font-semibold text-slate-800 truncate">
-                            {it.label}
-                          </span>
-                          {it.url || it.dataUrl || it.previewUrl ? (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewDoc(it)}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:underline shrink-0"
-                            >
-                              <Eye className="w-3 h-3" />
-                              Lihat Dokumen
-                            </button>
+            {/* Penilaian Per Item File/Link/Jawaban jika mode per_item */}
+            {isPerItemConfig ? (
+              gradeRowItems.length > 0 ? (
+                <div className="space-y-2.5 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <p className="text-xs font-extrabold uppercase text-slate-700">
+                    Nilai &amp; Catatan Per Tugas yang Dikumpulkan ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
+                  </p>
+                  <div className="space-y-2.5">
+                    {gradeRowItems.map((it, idx) => {
+                      const openUrl = it.url || it.previewUrl || it.dataUrl || '';
+                      return (
+                        <div
+                          key={it.key}
+                          className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                                {idx + 1}.
+                              </span>
+                              <span className="text-xs font-semibold text-slate-800 truncate">
+                                {it.label}
+                              </span>
+                              {openUrl ? (
+                                <div className="inline-flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDoc(it)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-brand-50 border border-brand-200 text-[11px] font-bold text-brand-700 hover:bg-brand-100"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    Preview Pop-Up
+                                  </button>
+                                  <a
+                                    href={openUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                    Buka di Tab Baru
+                                  </a>
+                                </div>
+                              ) : null}
+                            </div>
+                            <input
+                              type="number"
+                              min={0}
+                              max={gradeRow.assignment.maxScore || 100}
+                              required
+                              placeholder="Nilai"
+                              value={itemScores[it.key] ?? ''}
+                              onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
+                              className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600 shrink-0"
+                            />
+                          </div>
+                          {it.answerText ? (
+                            <p className="text-xs text-slate-700 bg-slate-50 rounded-lg p-2.5 border border-slate-100 whitespace-pre-line">
+                              {it.answerText}
+                            </p>
                           ) : null}
+                          <input
+                            type="text"
+                            placeholder={`Catatan khusus untuk "${it.label}" (opsional)...`}
+                            value={itemNotes[it.key] ?? ''}
+                            onChange={(e) =>
+                              setItemNotes((prev) => ({ ...prev, [it.key]: e.target.value }))
+                            }
+                            className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-700 focus:bg-white focus:border-brand-600"
+                          />
                         </div>
-                        <input
-                          type="number"
-                          min={0}
-                          max={gradeRow.assignment.maxScore || 100}
-                          required
-                          placeholder="Nilai"
-                          value={itemScores[it.key] ?? ''}
-                          onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
-                          className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600"
-                        />
-                      </div>
-                      <input
-                        type="text"
-                        placeholder={`Catatan khusus untuk item "${it.label}" (opsional)...`}
-                        value={itemNotes[it.key] ?? ''}
-                        onChange={(e) =>
-                          setItemNotes((prev) => ({ ...prev, [it.key]: e.target.value }))
-                        }
-                        className="w-full h-8 px-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-700 focus:bg-white focus:border-brand-600"
-                      />
-                    </div>
-                  ))}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Peserta belum mengumpulkan berkas/jawaban untuk dinilai per item (rata-rata).
+                </div>
+              )
             ) : null}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-600 uppercase flex items-center gap-1.5">
-                  {isPerItemMode ? (
+                  {isPerItemConfig ? (
                     <>
                       <Lock className="w-3.5 h-3.5 text-brand-600" />
                       Nilai Akhir Rata-Rata (Terkunci Sistem)
@@ -739,14 +773,14 @@ export function FasilitatorGrading({ induksiId }) {
                   min={0}
                   max={gradeRow.assignment.maxScore || 100}
                   required
-                  readOnly={isPerItemMode}
-                  disabled={isPerItemMode}
+                  readOnly={isPerItemConfig}
+                  disabled={isPerItemConfig}
                   value={score}
                   onChange={(e) => {
-                    if (!isPerItemMode) setScore(e.target.value);
+                    if (!isPerItemConfig) setScore(e.target.value);
                   }}
                   className={`w-full h-11 px-4 rounded-xl border text-base font-extrabold tabular-nums ${
-                    isPerItemMode
+                    isPerItemConfig
                       ? 'border-brand-200 bg-brand-50/60 text-brand-900 cursor-not-allowed'
                       : 'border-slate-200 bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100'
                   }`}
