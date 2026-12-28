@@ -676,11 +676,31 @@ export function PesertaAssignments({ induksiId }) {
         }
       >
         {previewDoc ? (
-          <iframe
-            src={previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl || ''}
-            title={previewDoc.name}
-            className="w-full h-[65vh] rounded-xl border border-slate-200 bg-slate-50"
-          />
+          (() => {
+            const rawSrc = previewDoc.previewUrl || previewDoc.url || previewDoc.dataUrl || '';
+            const embedSrc = rawSrc.includes('drive.google.com')
+              ? rawSrc.replace(/\/view(\?.*)?$/, '/preview').replace(/\/edit(\?.*)?$/, '/preview')
+              : rawSrc;
+            const isImg =
+              (previewDoc.type || '').startsWith('image/') ||
+              /\.(png|jpg|jpeg|webp|gif)$/i.test(previewDoc.name || '');
+            if (isImg) {
+              return (
+                <img
+                  src={previewDoc.dataUrl || embedSrc}
+                  alt={previewDoc.name}
+                  className="max-h-[65vh] mx-auto rounded-xl border border-slate-200 object-contain"
+                />
+              );
+            }
+            return (
+              <iframe
+                src={embedSrc}
+                title={previewDoc.name}
+                className="w-full h-[65vh] rounded-xl border border-slate-200 bg-slate-50"
+              />
+            );
+          })()
         ) : null}
       </Modal>
     </div>

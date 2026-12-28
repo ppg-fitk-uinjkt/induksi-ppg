@@ -536,6 +536,23 @@ function uploadFilesBatchToParticipantFolder_(payload) {
     };
   });
 
+  // Buka izin baca (Anyone with the link) secara paralel agar iframe Preview langsung tampil tanpa error akses
+  const permReqs = uploaded
+    .filter(function (u) { return u && u.id; })
+    .map(function (u) {
+      return {
+        url: 'https://www.googleapis.com/drive/v3/files/' + u.id + '/permissions',
+        method: 'post',
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + token },
+        payload: JSON.stringify({ role: 'reader', type: 'anyone' }),
+        muteHttpExceptions: true,
+      };
+    });
+  if (permReqs.length > 0) {
+    try { UrlFetchApp.fetchAll(permReqs); } catch (e) {}
+  }
+
   return { folder_id: targetFolderId, folder_url: targetFolder.getUrl(), files: uploaded };
 }
 

@@ -516,7 +516,10 @@ export function DynamicFormRenderer({
       >
         {previewDoc ? (
           (() => {
-            const src = previewDoc.url || previewDoc.dataUrl || previewDoc.previewUrl || '';
+            const rawSrc = previewDoc.previewUrl || previewDoc.url || previewDoc.dataUrl || '';
+            const src = rawSrc.includes('drive.google.com')
+              ? rawSrc.replace(/\/view(\?.*)?$/, '/preview').replace(/\/edit(\?.*)?$/, '/preview')
+              : rawSrc;
             const isImage =
               (previewDoc.type || '').startsWith('image/') ||
               /\.(png|jpg|jpeg|webp|gif)$/i.test(previewDoc.name || '');
@@ -530,7 +533,7 @@ export function DynamicFormRenderer({
             if (isImage) {
               return (
                 <img
-                  src={src}
+                  src={previewDoc.dataUrl || src}
                   alt={previewDoc.name}
                   className="max-h-[65vh] mx-auto rounded-xl border border-slate-200 object-contain"
                 />
