@@ -219,7 +219,8 @@ export function PesertaAssignments({ induksiId }) {
       activeSub.submittedAt &&
       activeMaxEdits >= 0 &&
       activeEditCount >= activeMaxEdits &&
-      activeSub.status !== 'revision'
+      activeSub.status !== 'revision' &&
+      activeSub.status !== 'upload_failed'
   );
   const isReadOnlyModal =
     activeIsClosed || activeIsGradedLocked || activeEditExhausted || !activeIsSkReady;
@@ -260,6 +261,19 @@ export function PesertaAssignments({ induksiId }) {
       return;
     }
 
+    const hasAnyAnswer = Object.entries(values || {}).some(([k, v]) => {
+      if (k.startsWith('_')) return false;
+      if (Array.isArray(v)) return v.length > 0;
+      return v !== undefined && v !== null && String(v).trim() !== '';
+    });
+    if (!hasAnyAnswer && files.length === 0) {
+      pushToast(
+        'Tidak dapat mengirim tugas kosong. Harap isi jawaban atau unggah file terlebih dahulu.',
+        'warning'
+      );
+      return;
+    }
+
     setConfirmChecked(false);
     setConfirmOpen(true);
   };
@@ -268,16 +282,18 @@ export function PesertaAssignments({ induksiId }) {
     if (!activeAsg || isReadOnlyModal || submitting || !confirmChecked) return;
     setSubmitting(true);
     try {
-      await submitAssignment({
+      const res = await submitAssignment({
         assignmentId: activeAsg.id,
         induksiId: activeAsg.induksiId,
         participantId: currentUser?.id,
         answers: values,
         files,
       });
-      setConfirmOpen(false);
-      setConfirmChecked(false);
-      closeActiveAsg();
+      if (res?.ok !== false) {
+        setConfirmOpen(false);
+        setConfirmChecked(false);
+        closeActiveAsg();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -326,7 +342,8 @@ export function PesertaAssignments({ induksiId }) {
             Boolean(sub?.submittedAt) &&
             maxEdits >= 0 &&
             editsUsed >= maxEdits &&
-            sub?.status !== 'revision';
+            sub?.status !== 'revision' &&
+            sub?.status !== 'upload_failed';
 
           return (
             <Card key={asg.id} className="flex flex-col justify-between gap-4">
@@ -362,14 +379,22 @@ export function PesertaAssignments({ induksiId }) {
                         tone={
                           sub.status === 'graded'
                             ? 'brand'
+                            : sub.status === 'upload_failed'
+                            ? 'danger'
                             : sub.status === 'revision'
                             ? 'warning'
                             : 'info'
                         }
-                        icon={sub.status === 'revision' ? AlertCircle : CheckCircle2}
+                        icon={
+                          sub.status === 'revision' || sub.status === 'upload_failed'
+                            ? AlertCircle
+                            : CheckCircle2
+                        }
                       >
                         {sub.status === 'graded'
                           ? `Nilai: ${sub.score}/${asg.maxScore}`
+                          : sub.status === 'upload_failed'
+                          ? 'Gagal Upload (Kirim Ulang)'
                           : sub.status === 'revision'
                           ? 'Perlu Revisi'
                           : 'Terkumpul'}

@@ -569,6 +569,8 @@ export function FasilitatorGrading({ induksiId }) {
                           tone={
                             row.status === 'graded'
                               ? 'brand'
+                              : row.status === 'upload_failed'
+                              ? 'danger'
                               : row.status === 'revision'
                               ? 'warning'
                               : row.status === 'submitted'
@@ -578,6 +580,8 @@ export function FasilitatorGrading({ induksiId }) {
                         >
                           {row.status === 'graded'
                             ? 'Sudah Dinilai'
+                            : row.status === 'upload_failed'
+                            ? 'Gagal Upload'
                             : row.status === 'revision'
                             ? 'Perlu Revisi'
                             : row.status === 'submitted'

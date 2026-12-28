@@ -1630,15 +1630,36 @@ export function AppProvider({ children }) {
     async ({ assignmentId, induksiId, participantId, answers, files }) => {
       if (isReadOnlyInspect) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat mengirim/mengedit tugas.', 'warning');
-        return;
+        return { ok: false, message: 'Mode Lihat Saja' };
       }
+
+      const rawAnswers = answers && typeof answers === 'object' ? answers : {};
+      const rawFiles = Array.isArray(files) ? files : [];
+      const hasAnyAnswer = Object.entries(rawAnswers).some(([k, v]) => {
+        if (k.startsWith('_')) return false;
+        if (Array.isArray(v)) return v.length > 0;
+        return v !== undefined && v !== null && String(v).trim() !== '';
+      });
+      if (!hasAnyAnswer && rawFiles.length === 0) {
+        pushToast(
+          'Tidak dapat mengirim tugas kosong. Harap isi jawaban atau unggah file terlebih dahulu.',
+          'warning'
+        );
+        return { ok: false, message: 'Tugas kosong' };
+      }
+
       const existing = data.submissions.find(
         (s) => s.assignmentId === assignmentId && s.participantId === participantId
       );
-      const nextEditCount = existing ? (existing.editCount ?? 0) + 1 : 0;
+      const nextEditCount =
+        existing && existing.status !== 'upload_failed'
+          ? (existing.editCount ?? 0) + 1
+          : existing?.editCount ?? 0;
 
-      let finalFiles = Array.isArray(files) ? [...files] : [];
+      let finalFiles = [...rawFiles];
       let resolvedFolderUrl = existing?.folderUrl || '';
+      const uploadErrors = [];
+
       if (getGasUrl() && finalFiles.length > 0) {
         const toUpload = finalFiles
           .map((f, idx) => ({ f, idx }))
@@ -1649,63 +1670,99 @@ export function AppProvider({ children }) {
               !f.driveFileId
           );
 
+        // Deteksi file baru yang tidak memiliki dataUrl (gagal dibaca browser)
+        finalFiles.forEach((f, idx) => {
+          if (!f?.driveFileId && !f?.url && (!f?.dataUrl || !String(f.dataUrl).includes('base64,'))) {
+            uploadErrors.push(`${f?.name || `File ${idx + 1}`}: gagal membaca isi file dari perangkat`);
+          }
+        });
+
         if (toUpload.length > 0) {
-          try {
-            const pUser = data.users.find((u) => u.id === participantId);
-            const induksiObj = data.induksiList.find((i) => i.id === induksiId);
-            const plotObj = data.plotting.find(
-              (p) => p.induksiId === induksiId && p.participantId === participantId
-            );
-            // Upload paralel 1 file per request agar tidak melewati batas ukuran payload Apps Script dan berjalan cepat
-            const uploadPromises = toUpload.map(({ f, idx }) =>
-              callGasApi('submission.uploadFilesBatch', {
-                folder_id: plotObj?.participantFolderId || '',
-                tasks_folder_id: induksiObj?.tasksFolderId || '',
-                induksi_id: induksiId,
-                induksi_code: induksiObj?.code || '',
-                induksi_title: induksiObj?.title || '',
-                participant_id: participantId,
-                account_no: pUser?.accountNo || '',
-                full_name: pUser?.fullName || '',
-                kelas: (pUser?.kelas || '').trim() || '',
-                files: [
-                  {
-                    fieldId: f.fieldId || '',
-                    file_name: f.name || 'lampiran',
-                    mime_type: f.type || 'application/octet-stream',
-                    base64: String(f.dataUrl).split('base64,')[1],
-                  },
-                ],
-              }).then((uploadRes) => ({
+          const pUser = data.users.find((u) => u.id === participantId);
+          const induksiObj = data.induksiList.find((i) => i.id === induksiId);
+          const plotObj = data.plotting.find(
+            (p) => p.induksiId === induksiId && p.participantId === participantId
+          );
+          // Upload paralel 1 file per request agar tidak melewati batas ukuran payload Apps Script dan berjalan cepat
+          const uploadPromises = toUpload.map(({ f, idx }) =>
+            callGasApi('submission.uploadFilesBatch', {
+              folder_id: plotObj?.participantFolderId || '',
+              tasks_folder_id: induksiObj?.tasksFolderId || '',
+              induksi_id: induksiId,
+              induksi_code: induksiObj?.code || '',
+              induksi_title: induksiObj?.title || '',
+              participant_id: participantId,
+              account_no: pUser?.accountNo || '',
+              full_name: pUser?.fullName || '',
+              kelas: (pUser?.kelas || '').trim() || '',
+              files: [
+                {
+                  fieldId: f.fieldId || '',
+                  file_name: f.name || 'lampiran',
+                  mime_type: f.type || 'application/octet-stream',
+                  base64: String(f.dataUrl).split('base64,')[1],
+                },
+              ],
+            })
+              .then((uploadRes) => ({
                 idx,
+                fileName: f.name || 'lampiran',
                 folderUrl: uploadRes?.data?.folder_url || '',
                 up: uploadRes?.ok ? uploadRes?.data?.files?.[0] : null,
+                errMsg: uploadRes?.ok
+                  ? uploadRes?.data?.files?.[0]?.id
+                    ? ''
+                    : 'Server tidak mengembalikan ID file Drive'
+                  : uploadRes?.message || 'Gagal mengunggah ke Drive',
               }))
-            );
-            const results = await Promise.all(uploadPromises);
-            results.forEach(({ idx, folderUrl, up }) => {
-              if (folderUrl && !resolvedFolderUrl) resolvedFolderUrl = folderUrl;
-              if (up?.id) {
-                finalFiles[idx] = {
-                  name: up.name || finalFiles[idx].name,
-                  size: up.size || finalFiles[idx].size,
-                  type: finalFiles[idx].type || '',
-                  fieldId: finalFiles[idx].fieldId || '',
-                  driveFileId: up.id,
-                  url: up.url,
-                  previewUrl: up.previewUrl,
-                };
-              }
-            });
-          } catch (err) {
-            pushToast(`Gagal mengunggah file ke Drive: ${err.message}`, 'warning');
-          }
+              .catch((err) => ({
+                idx,
+                fileName: f.name || 'lampiran',
+                folderUrl: '',
+                up: null,
+                errMsg: err?.message || 'Koneksi terputus saat upload',
+              }))
+          );
+          const results = await Promise.all(uploadPromises);
+          results.forEach(({ idx, fileName, folderUrl, up, errMsg }) => {
+            if (folderUrl && !resolvedFolderUrl) resolvedFolderUrl = folderUrl;
+            if (up?.id) {
+              finalFiles[idx] = {
+                name: up.name || finalFiles[idx].name,
+                size: up.size || finalFiles[idx].size,
+                type: finalFiles[idx].type || '',
+                fieldId: finalFiles[idx].fieldId || '',
+                driveFileId: up.id,
+                url: up.url,
+                previewUrl: up.previewUrl,
+              };
+            } else {
+              uploadErrors.push(`${fileName}: ${errMsg}`);
+              finalFiles[idx] = {
+                name: finalFiles[idx].name,
+                size: finalFiles[idx].size,
+                type: finalFiles[idx].type || '',
+                fieldId: finalFiles[idx].fieldId || '',
+                uploadError: errMsg,
+              };
+            }
+          });
         }
       }
 
-      // Hapus file lama di Drive jika peserta mengganti/menghapus file saat edit
-      if (getGasUrl() && existing?.files?.length) {
-        const keptIds = new Set(finalFiles.map((f) => f.driveFileId).filter(Boolean));
+      // Pastikan tidak ada dataUrl base64 raksasa atau blob URL tersimpan ke sheet Submissions
+      const sanitizedFiles = finalFiles.map((f) => {
+        const clean = { ...f };
+        delete clean.dataUrl;
+        if (clean.previewUrl && String(clean.previewUrl).startsWith('blob:')) {
+          delete clean.previewUrl;
+        }
+        return clean;
+      });
+
+      // Hapus file lama di Drive jika peserta mengganti/menghapus file saat edit (hanya jika upload baru sukses)
+      if (uploadErrors.length === 0 && getGasUrl() && existing?.files?.length) {
+        const keptIds = new Set(sanitizedFiles.map((f) => f.driveFileId).filter(Boolean));
         const removedIds = existing.files
           .map((f) => f.driveFileId)
           .filter((id) => id && !keptIds.has(id));
@@ -1715,13 +1772,15 @@ export function AppProvider({ children }) {
       }
 
       // Kumpulkan link URL yang diinput peserta & cek keterbacaan aksesnya
-      const cleanAnswers = { ...(answers || {}) };
+      const cleanAnswers = { ...rawAnswers };
       const urlEntries = Object.entries(cleanAnswers)
         .filter(([k, v]) => !k.startsWith('_') && typeof v === 'string' && /^https?:\/\//i.test(v.trim()))
         .map(([k, v]) => ({ fieldId: k, url: v.trim() }));
 
       let linkAccessStatus = '';
-      if (getGasUrl() && urlEntries.length > 0) {
+      if (uploadErrors.length > 0) {
+        linkAccessStatus = `GAGAL UPLOAD: ${uploadErrors.join('; ')}`;
+      } else if (getGasUrl() && urlEntries.length > 0) {
         try {
           const chk = await callGasApi('submission.checkLinks', {
             urls: urlEntries.map((u) => u.url),
@@ -1739,28 +1798,32 @@ export function AppProvider({ children }) {
         } catch {
           // ignore
         }
-      } else if (finalFiles.some((f) => f.url)) {
+      } else if (sanitizedFiles.some((f) => f.url)) {
         linkAccessStatus = 'File Drive internal: Dapat Diakses';
       }
 
       const fileLinkLines = [
-        ...finalFiles
+        ...sanitizedFiles
           .filter((f) => f.url)
           .map((f, i) => `${i + 1}. ${f.name}: ${f.url}`),
-        ...urlEntries.map((u, i) => `${finalFiles.length + i + 1}. Link: ${u.url}`),
+        ...sanitizedFiles
+          .filter((f) => !f.url && f.uploadError)
+          .map((f, i) => `${i + 1}. [GAGAL UPLOAD] ${f.name}: ${f.uploadError}`),
+        ...urlEntries.map((u, i) => `${sanitizedFiles.length + i + 1}. Link: ${u.url}`),
       ].join('\n');
 
+      const nextStatus = uploadErrors.length > 0 ? 'upload_failed' : 'submitted';
       const nextSub = {
-        id: existing?.id || `sub-${Date.now()}`,
+        id: existing?.id || `sub-${assignmentId}-${participantId}`,
         assignmentId,
         induksiId,
         participantId,
         answers: cleanAnswers,
-        files: finalFiles,
+        files: sanitizedFiles,
         folderUrl: resolvedFolderUrl,
         fileLinks: fileLinkLines,
         linkAccessStatus,
-        status: 'submitted',
+        status: nextStatus,
         score: existing?.score ?? null,
         feedback: existing?.feedback || '',
         gradedBy: existing?.gradedBy || null,
@@ -1769,20 +1832,49 @@ export function AppProvider({ children }) {
         editCount: nextEditCount,
         submittedAt: nowWibIso(),
       };
+
       setData((prev) => {
         const remaining = prev.submissions.filter(
           (s) => !(s.assignmentId === assignmentId && s.participantId === participantId)
         );
         return { ...prev, submissions: [nextSub, ...remaining] };
       });
-      pushToGas('entity.upsert', {
-        sheet: 'Submissions',
-        keyCol: 'id',
-        record: toSubmissionRecord(nextSub),
-      });
+
+      if (getGasUrl()) {
+        try {
+          const upsertRes = await callGasApi('entity.upsert', {
+            sheet: 'Submissions',
+            keyCol: 'id',
+            record: toSubmissionRecord(nextSub),
+          });
+          if (!upsertRes?.ok) {
+            pushToast(
+              `Gagal menyimpan tugas ke server: ${upsertRes?.message || 'Cek koneksi internet'}. Silakan kirim ulang.`,
+              'warning'
+            );
+            return { ok: false, message: upsertRes?.message || 'Gagal simpan server' };
+          }
+        } catch (err) {
+          pushToast(
+            `Koneksi ke server terputus saat menyimpan tugas: ${err?.message || 'Network error'}. Silakan kirim ulang.`,
+            'warning'
+          );
+          return { ok: false, message: err?.message || 'Network error' };
+        }
+      }
+
+      if (uploadErrors.length > 0) {
+        pushToast(
+          `Upload file gagal (${uploadErrors.join('; ')}). Status tercatat Gagal Upload — silakan perbaiki dan kirim ulang.`,
+          'warning'
+        );
+        return { ok: false, message: uploadErrors.join('; ') };
+      }
+
       pushToast('Tugas berhasil dikumpulkan (WIB) & masuk ke folder Google Drive Anda.', 'success');
+      return { ok: true, submission: nextSub };
     },
-    [data.submissions, data.users, data.induksiList, data.plotting, isReadOnlyInspect, pushToast, pushToGas, toSubmissionRecord]
+    [data.submissions, data.users, data.induksiList, data.plotting, isReadOnlyInspect, pushToast, toSubmissionRecord]
   );
 
   const gradeSubmission = useCallback(
