@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, UserCheck, Save, CheckCheck, Lock } from 'lucide-react';
+import { MapPin, UserCheck, Save, CheckCheck, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
 import { formatDateTimeID } from '../../utils/geo.js';
 
 export function FasilitatorAttendance({ induksiId }) {
-  const { data, currentUser, saveFacilitatorAttendanceBatch } = useApp();
+  const { data, currentUser, saveFacilitatorAttendanceBatch, fixateSessionData } = useApp();
+  const [fixConfirmOpen, setFixConfirmOpen] = useState(false);
   const activeSessions = useMemo(
     () => data.induksiList.filter((i) => i.status === 'open'),
     [data.induksiList]
@@ -52,7 +54,9 @@ export function FasilitatorAttendance({ induksiId }) {
 
   const isFacilitatorMode = currentInduksi?.attendanceMode === 'facilitator';
 
-  // Kunci presensi jika Berita Acara untuk sesi & fasilitator ini sudah diterbitkan
+  // Kunci presensi jika sudah difixasi atau Berita Acara untuk sesi & fasilitator ini sudah diterbitkan
+  const fixationEntry = (data.fixations || {})[`${selectedInduksiId}::${currentUser?.id}`];
+  const isAttendanceFixed = Boolean(fixationEntry?.attendanceFixedAt);
   const isLockedByBA = useMemo(
     () =>
       data.beritaAcara.some(
@@ -63,6 +67,15 @@ export function FasilitatorAttendance({ induksiId }) {
       ),
     [data.beritaAcara, selectedInduksiId, currentUser]
   );
+  const isLocked = isLockedByBA || isAttendanceFixed;
+
+  const handleConfirmFixasi = () => {
+    if (isFacilitatorMode && myPlots.length > 0) {
+      handleSave();
+    }
+    fixateSessionData(selectedInduksiId, currentUser?.id, 'attendance');
+    setFixConfirmOpen(false);
+  };
 
   const markAllPresent = () => {
     const next = { ...draft };
@@ -132,28 +145,45 @@ export function FasilitatorAttendance({ induksiId }) {
             </p>
           </div>
         </div>
-        {isFacilitatorMode && myPlots.length > 0 && !isLockedByBA ? (
-          <div className="flex items-center gap-2 shrink-0">
-            <Button size="sm" variant="secondary" icon={CheckCheck} onClick={markAllPresent}>
-              Semua Hadir
-            </Button>
-            <Button size="sm" icon={Save} onClick={handleSave}>
-              Simpan Presensi
+        {myPlots.length > 0 && !isLocked ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isFacilitatorMode ? (
+              <>
+                <Button size="sm" variant="secondary" icon={CheckCheck} onClick={markAllPresent}>
+                  Semua Hadir
+                </Button>
+                <Button size="sm" icon={Save} onClick={handleSave}>
+                  Simpan Presensi
+                </Button>
+              </>
+            ) : null}
+            <Button
+              size="sm"
+              variant="danger"
+              icon={Lock}
+              onClick={() => setFixConfirmOpen(true)}
+            >
+              Fixasi Presensi
             </Button>
           </div>
+        ) : isLocked ? (
+          <Badge tone="brand" icon={ShieldCheck}>
+            Presensi Terfixasi
+          </Badge>
         ) : null}
       </div>
 
-      {isLockedByBA ? (
+      {isLocked ? (
         <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex items-start gap-3">
           <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="text-xs space-y-0.5">
             <p className="font-extrabold text-sm">
-              Presensi Terkunci — Berita Acara Sudah Diterbitkan
+              {isAttendanceFixed
+                ? `Presensi Terkunci — Sudah Difixasi (${formatDateTimeID(fixationEntry.attendanceFixedAt)})`
+                : 'Presensi Terkunci — Berita Acara Sudah Diterbitkan'}
             </p>
             <p className="text-rose-800">
-              Sesuai ketentuan administrasi, fasilitator tidak dapat mengubah data presensi setelah
-              Berita Acara sesi ini dibuat.
+              Data presensi yang sudah difixasi bersifat final dan tidak dapat diedit kembali.
             </p>
           </div>
         </div>
@@ -198,7 +228,7 @@ export function FasilitatorAttendance({ induksiId }) {
                         <button
                           key={opt.key}
                           type="button"
-                          disabled={isLockedByBA}
+                          disabled={isLocked}
                           onClick={() =>
                             setDraft((prev) => ({
                               ...prev,
@@ -219,7 +249,7 @@ export function FasilitatorAttendance({ induksiId }) {
 
                   <input
                     type="text"
-                    disabled={isLockedByBA}
+                    disabled={isLocked}
                     placeholder="Catatan kehadiran (opsional)..."
                     value={entry.note}
                     onChange={(e) =>
@@ -285,6 +315,33 @@ export function FasilitatorAttendance({ induksiId }) {
           </div>
         )}
       </Card>
+
+      <Modal
+        open={fixConfirmOpen}
+        onClose={() => setFixConfirmOpen(false)}
+        title="Konfirmasi Fixasi Presensi"
+        description={`Sesi: ${currentInduksi?.code || ''} — ${currentInduksi?.title || ''}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFixConfirmOpen(false)}>
+              Batal
+            </Button>
+            <Button variant="danger" icon={Lock} onClick={handleConfirmFixasi}>
+              Ya, Fixasi &amp; Kunci Permanen
+            </Button>
+          </>
+        }
+      >
+        <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 text-xs sm:text-sm text-amber-950 space-y-2 leading-relaxed">
+          <p className="font-bold">Perhatian sebelum melakukan fixasi:</p>
+          <p>
+            Setelah Anda menekan <strong>Ya, Fixasi &amp; Kunci Permanen</strong>, seluruh data
+            presensi peserta pada sesi ini akan disimpan dan{' '}
+            <strong>tidak dapat diubah atau diedit kembali</strong>.
+          </p>
+          <p>Fixasi Presensi diperlukan sebelum Anda dapat melanjutkan ke Preview Berita Acara.</p>
+        </div>
+      </Modal>
     </div>
   );
 }

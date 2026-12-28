@@ -9,6 +9,7 @@ import {
   Download,
   UploadCloud,
   Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { exportGradingXlsx, parseGradingXlsx } from '../../utils/excelHelper.js';
@@ -102,12 +103,13 @@ function extractSubmissionItems(row) {
 }
 
 export function FasilitatorGrading({ induksiId }) {
-  const { data, currentUser, gradeSubmission, gradeSubmissionsBatch, pushToast } = useApp();
+  const { data, currentUser, gradeSubmission, gradeSubmissionsBatch, fixateSessionData, pushToast } = useApp();
   const [filterInduksi, setFilterInduksi] = useState(induksiId || 'all');
   const [filterAssignment, setFilterAssignment] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [query, setQuery] = useState('');
   const [skModalOpen, setSkModalOpen] = useState(false);
+  const [fixConfirmOpen, setFixConfirmOpen] = useState(false);
 
   // Modal Preview File/Link & Jawaban
   const [previewRow, setPreviewRow] = useState(null);
@@ -281,6 +283,18 @@ export function FasilitatorGrading({ induksiId }) {
     return data.induksiList.filter((i) => ids.has(i.id));
   }, [allRows, data.induksiList]);
 
+  const targetIndId =
+    filterInduksi !== 'all' ? filterInduksi : induksiId || myInduksiOptions[0]?.id || '';
+  const targetIndObj = data.induksiList.find((i) => i.id === targetIndId);
+  const gradingFixEntry = (data.fixations || {})[`${targetIndId}::${currentUser?.id}`];
+  const isGradingFixed = Boolean(gradingFixEntry?.gradingFixedAt);
+
+  const handleConfirmFixasiGrading = () => {
+    if (!targetIndId) return;
+    fixateSessionData(targetIndId, currentUser?.id, 'grading');
+    setFixConfirmOpen(false);
+  };
+
   const myAssignmentOptions = useMemo(() => {
     const map = new Map();
     allRows.forEach((r) => {
@@ -312,21 +326,51 @@ export function FasilitatorGrading({ induksiId }) {
           >
             Export / Template .xlsx
           </Button>
-          <label className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-xl border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 cursor-pointer transition-colors">
-            <UploadCloud className="w-4 h-4" />
-            Import Nilai .xlsx
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={handleExcelImport}
-              className="hidden"
-            />
-          </label>
+          {!isGradingFixed ? (
+            <label className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-xl border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 cursor-pointer transition-colors">
+              <UploadCloud className="w-4 h-4" />
+              Import Nilai .xlsx
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleExcelImport}
+                className="hidden"
+              />
+            </label>
+          ) : null}
           <Button size="sm" variant="soft" icon={Timer} onClick={() => setSkModalOpen(true)}>
             Paket &amp; Timer Studi Kasus
           </Button>
+          {targetIndId && !isGradingFixed ? (
+            <Button
+              size="sm"
+              variant="danger"
+              icon={Lock}
+              onClick={() => setFixConfirmOpen(true)}
+            >
+              Fixasi Tugas
+            </Button>
+          ) : isGradingFixed ? (
+            <Badge tone="brand" icon={ShieldCheck}>
+              Tugas Terfixasi
+            </Badge>
+          ) : null}
         </div>
       </div>
+
+      {isGradingFixed ? (
+        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex items-start gap-3">
+          <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <div className="text-xs space-y-0.5">
+            <p className="font-extrabold text-sm">
+              Penilaian Tugas Terkunci — Sudah Difixasi ({formatDateTimeID(gradingFixEntry.gradingFixedAt)})
+            </p>
+            <p className="text-rose-800">
+              Seluruh nilai &amp; catatan tugas pada sesi ini bersifat final dan tidak dapat diedit kembali.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {/* Info Settingan Terakhir Studi Kasus Dosen */}
       {(() => {
@@ -504,9 +548,15 @@ export function FasilitatorGrading({ induksiId }) {
                         {sub?.score !== null && sub?.score !== undefined ? sub.score : '-'}
                       </td>
                       <td className="px-3.5 py-3 text-right">
-                        <Button size="sm" icon={ClipboardCheck} onClick={() => openGradeModal(row)}>
-                          Nilai
-                        </Button>
+                        {Boolean((data.fixations || {})[`${row.induksi.id}::${currentUser?.id}`]?.gradingFixedAt) ? (
+                          <Badge tone="neutral" icon={Lock}>
+                            Terkunci
+                          </Badge>
+                        ) : (
+                          <Button size="sm" icon={ClipboardCheck} onClick={() => openGradeModal(row)}>
+                            Nilai
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -889,6 +939,33 @@ export function FasilitatorGrading({ induksiId }) {
             );
           })()
         ) : null}
+      </Modal>
+
+      <Modal
+        open={fixConfirmOpen}
+        onClose={() => setFixConfirmOpen(false)}
+        title="Konfirmasi Fixasi Penilaian Tugas"
+        description={`Sesi: ${targetIndObj?.code || ''} — ${targetIndObj?.title || ''}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFixConfirmOpen(false)}>
+              Batal
+            </Button>
+            <Button variant="danger" icon={Lock} onClick={handleConfirmFixasiGrading}>
+              Ya, Fixasi &amp; Kunci Permanen
+            </Button>
+          </>
+        }
+      >
+        <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 text-xs sm:text-sm text-amber-950 space-y-2 leading-relaxed">
+          <p className="font-bold">Perhatian sebelum melakukan fixasi:</p>
+          <p>
+            Setelah Anda menekan <strong>Ya, Fixasi &amp; Kunci Permanen</strong>, seluruh nilai
+            dan catatan tugas peserta pada sesi ini akan dikunci dan{' '}
+            <strong>tidak dapat diubah atau diedit kembali</strong>.
+          </p>
+          <p>Fixasi Tugas diperlukan sebelum Anda dapat melanjutkan ke Preview Berita Acara.</p>
+        </div>
       </Modal>
     </div>
   );

@@ -551,9 +551,24 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     return true;
   };
 
+  const fixationEntry = (data.fixations || {})[`${effectiveInduksiId}::${currentUser?.id}`];
+  const isAttendanceFixed = Boolean(fixationEntry?.attendanceFixedAt);
+  const isGradingFixed = Boolean(fixationEntry?.gradingFixedAt);
+  const isReadyForPreview = isAttendanceFixed && isGradingFixed;
+
   const validateStep2 = () => {
     if (!signatureData) {
       pushToast('Silakan buat atau unggah Tanda Tangan terlebih dahulu sebelum ke Preview Lengkap.', 'warning');
+      return false;
+    }
+    if (!isAttendanceFixed || !isGradingFixed) {
+      const missingParts = [];
+      if (!isAttendanceFixed) missingParts.push('Presensi');
+      if (!isGradingFixed) missingParts.push('Tugas');
+      pushToast(
+        `Tidak dapat lanjut ke Preview: harap lakukan Fixasi ${missingParts.join(' dan ')} terlebih dahulu di menu ${missingParts.join(' / ')}.`,
+        'warning'
+      );
       return false;
     }
     return true;
@@ -817,6 +832,24 @@ export function FasilitatorBeritaAcara({ induksiId }) {
 
           {baStep === 2 ? (
             <div className="space-y-4">
+              {!isReadyForPreview ? (
+                <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50/90 text-amber-950 space-y-2">
+                  <p className="text-xs sm:text-sm font-extrabold">
+                    Syarat Sebelum Lanjut ke Tahap 3 (Preview Lengkap):
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    Presensi dan Penilaian Tugas pada sesi ini wajib <strong>difixasi</strong> terlebih dahulu sebelum Berita Acara dapat dipreview &amp; diterbitkan. Data yang sudah difixasi tidak dapat diedit kembali.
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Badge tone={isAttendanceFixed ? 'brand' : 'danger'}>
+                      Presensi: {isAttendanceFixed ? 'Sudah Difixasi' : 'Belum Difixasi'}
+                    </Badge>
+                    <Badge tone={isGradingFixed ? 'brand' : 'danger'}>
+                      Tugas: {isGradingFixed ? 'Sudah Difixasi' : 'Belum Difixasi'}
+                    </Badge>
+                  </div>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button variant="secondary" icon={ArrowLeft} onClick={() => setBaStep(1)}>
                   Kembali Edit Form

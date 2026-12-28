@@ -26,6 +26,7 @@ function loadInitialState() {
           : [],
         siteSettings: { ...SEED_DATA.siteSettings, ...(parsed.siteSettings || {}) },
         ketuaKelasByInduksi: { ...(parsed.ketuaKelasByInduksi || {}) },
+        fixations: { ...(parsed.fixations || {}) },
         wosConfig: { ...SEED_DATA.wosConfig, ...(parsed.wosConfig || {}) },
       };
     }
@@ -123,6 +124,7 @@ export function AppProvider({ children }) {
               baTemplatesByInduksi: res.data.baTemplatesByInduksi
                 ? { ...(prev.baTemplatesByInduksi || {}), ...res.data.baTemplatesByInduksi }
                 : prev.baTemplatesByInduksi,
+              fixations: res.data.fixations || prev.fixations || {},
             };
           });
           if (!silent) {
@@ -382,11 +384,12 @@ export function AppProvider({ children }) {
     const nextSeed = adminKeep
       ? {
           ...SEED_DATA,
+          fixations: {},
           users: SEED_DATA.users.some((u) => u.id === adminKeep.id)
             ? SEED_DATA.users
             : [adminKeep, ...SEED_DATA.users],
         }
-      : SEED_DATA;
+      : { ...SEED_DATA, fixations: {} };
 
     setData(nextSeed);
     setCurrentUserId(adminKeep?.id || 'adm-1');
@@ -590,6 +593,38 @@ export function AppProvider({ children }) {
       return { addedCount, updatedCount };
     },
     [data.users, pushToast, pushToGas]
+  );
+
+  const fixateSessionData = useCallback(
+    (induksiId, facilitatorId, kind) => {
+      if (!induksiId || !facilitatorId || (kind !== 'attendance' && kind !== 'grading')) return false;
+      const key = `${induksiId}::${facilitatorId}`;
+      const now = nowWibIso();
+      const prevEntry = (data.fixations || {})[key] || {};
+      const nextEntry = {
+        ...prevEntry,
+        ...(kind === 'attendance'
+          ? { attendanceFixedAt: prevEntry.attendanceFixedAt || now }
+          : { gradingFixedAt: prevEntry.gradingFixedAt || now }),
+      };
+      const nextFixations = {
+        ...(data.fixations || {}),
+        [key]: nextEntry,
+      };
+      setData((prev) => ({
+        ...prev,
+        fixations: nextFixations,
+      }));
+      pushToGas('settings.save', { key: 'fixations', value: nextFixations });
+      pushToast(
+        kind === 'attendance'
+          ? 'Presensi berhasil difixasi dan dikunci permanen.'
+          : 'Penilaian tugas berhasil difixasi dan dikunci permanen.',
+        'success'
+      );
+      return true;
+    },
+    [data.fixations, pushToast, pushToGas]
   );
 
   const updateSiteSettings = useCallback(
@@ -2062,6 +2097,7 @@ export function AppProvider({ children }) {
     importFacilitatorsBatch,
     importParticipantsBatch,
     updateSiteSettings,
+    fixateSessionData,
     setKetuaKelas,
     saveInduksi,
     updateInduksiPatch,

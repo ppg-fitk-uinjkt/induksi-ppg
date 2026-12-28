@@ -1689,6 +1689,7 @@ function pullAllDatabase_() {
   const driveSiteSettings = readDriveJsonSetting_('siteSettings');
   const driveBaTemplate = readDriveJsonSetting_('baTemplate');
   const driveBaByInduksi = readDriveJsonSetting_('baTemplatesByInduksi');
+  const driveFixations = readDriveJsonSetting_('fixations');
 
   const snapshot = {
     users: users,
@@ -1705,6 +1706,7 @@ function pullAllDatabase_() {
     siteSettings: driveSiteSettings || settingsMap.siteSettings || null,
     baTemplate: driveBaTemplate || settingsMap.baTemplate || null,
     baTemplatesByInduksi: driveBaByInduksi || settingsMap.baTemplatesByInduksi || null,
+    fixations: driveFixations || settingsMap.fixations || {},
   };
   cachePutJson_('db_pull_all_v1', snapshot, 90);
   return snapshot;
@@ -1824,6 +1826,9 @@ function resetAllDatabase_(keepAdminUser) {
   if (keepAdminUser && keepAdminUser.id) {
     upsertUsersBatch_([keepAdminUser]);
   }
+  try {
+    saveDriveJsonSetting_('fixations', {});
+  } catch (e) {}
   return { clearedSheets: clearedCount };
 }
 
