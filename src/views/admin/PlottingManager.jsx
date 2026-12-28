@@ -18,7 +18,8 @@ import {
   ExternalLink,
   CalendarDays,
 } from 'lucide-react';
-import { formatDateTimeID, getInduksiScheduleParts } from '../../utils/geo.js';
+import { formatDateTimeID } from '../../utils/geo.js';
+import { getInduksiScheduleParts } from '../../utils/templateParser.js';
 import { useApp } from '../../context/AppContext.jsx';
 import {
   downloadPlottingTemplateXlsx,
