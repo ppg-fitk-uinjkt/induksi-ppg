@@ -21,7 +21,7 @@ var SCHEMAS_ = {
   Plotting: ['id', 'induksi_id', 'facilitator_id', 'participant_id', 'is_ketua_kelas', 'participant_folder_id', 'assigned_at', 'assigned_by'],
   Attendance: ['id', 'induksi_id', 'participant_id', 'mode', 'status', 'recorded_by', 'lat', 'lng', 'accuracy_m', 'distance_m', 'is_within_radius', 'note', 'recorded_at'],
   Assignments: ['id', 'induksi_id', 'code', 'title', 'description', 'due_at', 'max_score', 'max_edits', 'allow_revision', 'status', 'fields_json', 'created_at', 'updated_at'],
-  Submissions: ['id', 'assignment_id', 'induksi_id', 'participant_id', 'answers_json', 'files_json', 'folder_url', 'file_links', 'link_access_status', 'status', 'score', 'feedback', 'grading_history_json', 'edit_count', 'graded_by', 'graded_at', 'submitted_at'],
+  Submissions: ['id', 'assignment_id', 'induksi_id', 'participant_id', 'answers_json', 'files_json', 'folder_url', 'file_links', 'link_access_status', 'status', 'score', 'nilai_akhir', 'feedback', 'grading_history_json', 'edit_count', 'graded_by', 'graded_at', 'submitted_at'],
   StudiKasusBank: ['id', 'code', 'title', 'category', 'case_text', 'min_chars', 'max_chars', 'created_at'],
   StudiKasusSchedule: ['id', 'induksi_id', 'facilitator_id', 'paket_id', 'start_at', 'end_at', 'updated_at'],
   BATemplates: ['id', 'induksi_id', 'title', 'header_instansi', 'header_fakultas', 'doc_prefix', 'closing_text', 'extra_fields_json', 'signature_config_json', 'updated_by', 'updated_at'],
@@ -1258,10 +1258,28 @@ function upsertBatchRows_(sheetName, keyCol, records) {
     updateSheets();
     sheet = ss.getSheetByName(sheetName);
   }
-  const lastCol = sheet.getLastColumn();
+  let lastCol = sheet.getLastColumn();
   const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
     return String(h || '').trim();
   });
+
+  // Kolom dinamis otomatis untuk penilaian per sub-tugas (sub_1_nilai, sub_1_catatan, dst.)
+  if (sheetName === 'Submissions') {
+    const newDynCols = [];
+    list.forEach(function (rec) {
+      Object.keys(rec || {}).forEach(function (k) {
+        if ((k.indexOf('sub_') === 0 || k === 'nilai_akhir') && headers.indexOf(k) < 0 && newDynCols.indexOf(k) < 0) {
+          newDynCols.push(k);
+        }
+      });
+    });
+    if (newDynCols.length > 0) {
+      sheet.getRange(1, lastCol + 1, 1, newDynCols.length).setValues([newDynCols]);
+      newDynCols.forEach(function (c) { headers.push(c); });
+      lastCol = headers.length;
+    }
+  }
+
   const keyIdx = headers.indexOf(keyCol);
 
   // Format seluruh kolom nomor/ID menjadi Teks (@) agar angka 0 di depan & 16 digit tidak hilang

@@ -1229,25 +1229,37 @@ export function AppProvider({ children }) {
   );
 
   const toSubmissionRecord = useCallback(
-    (s) => ({
-      id: s.id,
-      assignment_id: s.assignmentId,
-      induksi_id: s.induksiId,
-      participant_id: s.participantId,
-      answers_json: JSON.stringify(s.answers || {}),
-      files_json: JSON.stringify(s.files || []),
-      folder_url: s.folderUrl || '',
-      file_links: s.fileLinks || '',
-      link_access_status: s.linkAccessStatus || '',
-      status: s.status || 'submitted',
-      score: s.score ?? '',
-      feedback: s.feedback || '',
-      grading_history_json: JSON.stringify(s.gradingHistory || []),
-      edit_count: s.editCount ?? 0,
-      graded_by: s.gradedBy || '',
-      graded_at: s.gradedAt || '',
-      submitted_at: s.submittedAt || '',
-    }),
+    (s) => {
+      const itemScores = s.answers?._itemScores || {};
+      const itemNotes = s.answers?._itemNotes || {};
+      const dynamicSubCols = {};
+      Object.keys(itemScores).forEach((key, idx) => {
+        dynamicSubCols[`sub_${idx + 1}_nilai`] = itemScores[key] ?? '';
+        dynamicSubCols[`sub_${idx + 1}_catatan`] = itemNotes[key] ?? '';
+      });
+
+      return {
+        id: s.id,
+        assignment_id: s.assignmentId,
+        induksi_id: s.induksiId,
+        participant_id: s.participantId,
+        answers_json: JSON.stringify(s.answers || {}),
+        files_json: JSON.stringify(s.files || []),
+        folder_url: s.folderUrl || '',
+        file_links: s.fileLinks || '',
+        link_access_status: s.linkAccessStatus || '',
+        status: s.status || 'submitted',
+        score: s.score ?? '',
+        nilai_akhir: s.score ?? '',
+        feedback: s.feedback || '',
+        grading_history_json: JSON.stringify(s.gradingHistory || []),
+        edit_count: s.editCount ?? 0,
+        graded_by: s.gradedBy || '',
+        graded_at: s.gradedAt || '',
+        submitted_at: s.submittedAt || '',
+        ...dynamicSubCols,
+      };
+    },
     []
   );
 
