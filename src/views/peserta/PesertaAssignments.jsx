@@ -21,7 +21,7 @@ import { Button } from '../../components/ui/Button.jsx';
 import { Modal } from '../../components/ui/Modal.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
-import { formatDateTimeID, getCountdownWib } from '../../utils/geo.js';
+import { formatDateTimeID, getCountdownWib, formatFileSize } from '../../utils/geo.js';
 
 function msToWibIso(ms) {
   return `${new Date(ms + 7 * 3600000).toISOString().slice(0, 19)}+07:00`;
@@ -33,6 +33,8 @@ export function PesertaAssignments({ induksiId }) {
   const [values, setValues] = useState({});
   const [files, setFiles] = useState([]);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmChecked, setConfirmChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [, setTick] = useState(0);
 
@@ -142,6 +144,8 @@ export function PesertaAssignments({ induksiId }) {
       // ignore
     }
     setActiveAsg(null);
+    setConfirmOpen(false);
+    setConfirmChecked(false);
   };
 
   const getEffectiveDueForAssignment = (asg, skCtx) => {
@@ -204,7 +208,7 @@ export function PesertaAssignments({ induksiId }) {
   const isFullscreenWorkspace = Boolean(activeAsg && !isReadOnlyModal && !activeNeedsStart);
   const activeExpandedFields = expandFields(activeAsg);
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     if (!activeAsg || isReadOnlyModal || submitting) return;
     const missing = activeExpandedFields.find((f) => {
       if (!f.required) return false;
@@ -238,6 +242,12 @@ export function PesertaAssignments({ induksiId }) {
       return;
     }
 
+    setConfirmChecked(false);
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmedSubmit = async () => {
+    if (!activeAsg || isReadOnlyModal || submitting || !confirmChecked) return;
     setSubmitting(true);
     try {
       await submitAssignment({
@@ -247,6 +257,8 @@ export function PesertaAssignments({ induksiId }) {
         answers: values,
         files,
       });
+      setConfirmOpen(false);
+      setConfirmChecked(false);
       closeActiveAsg();
     } finally {
       setSubmitting(false);
@@ -664,6 +676,147 @@ export function PesertaAssignments({ induksiId }) {
               />
             </div>
           )
+        ) : null}
+      </Modal>
+
+      {/* Modal Pratinjau & Konfirmasi Pengiriman Tugas */}
+      <Modal
+        open={Boolean(confirmOpen && activeAsg)}
+        onClose={() => {
+          if (!submitting) setConfirmOpen(false);
+        }}
+        title="Pratinjau & Konfirmasi Pengiriman Tugas"
+        description={`${activeAsg?.code || ''} — ${activeAsg?.title || ''} • Pastikan seluruh data sudah benar sebelum dikirim ke server.`}
+        size="xl"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Periksa Kembali
+            </Button>
+            <Button
+              icon={Send}
+              disabled={!confirmChecked || submitting}
+              onClick={handleConfirmedSubmit}
+            >
+              {submitting ? 'Mengirim ke Server...' : 'Ya, Kirim Tugas Sekarang'}
+            </Button>
+          </>
+        }
+      >
+        {activeAsg ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Pratinjau Jawaban &amp; Lampiran Anda
+                </span>
+                <Badge tone="info">{activeExpandedFields.length} Item</Badge>
+              </div>
+              <div className="divide-y divide-slate-100 max-h-[45vh] overflow-y-auto">
+                {activeExpandedFields.map((f, idx) => {
+                  const fieldFiles = files.filter((x) => !x.fieldId || x.fieldId === f.id);
+                  return (
+                    <div key={f.id || idx} className="p-3.5 text-xs space-y-1.5">
+                      <p className="font-bold text-slate-800">
+                        {idx + 1}. {f.label}
+                      </p>
+                      {f.type === 'file_upload' ? (
+                        fieldFiles.length > 0 ? (
+                          <div className="space-y-1.5 pl-3">
+                            {fieldFiles.map((file, fIdx) => (
+                              <div
+                                key={`${file.name}-${fIdx}`}
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <FileText className="w-4 h-4 text-brand-700 shrink-0" />
+                                  <span className="font-semibold text-slate-800 truncate">
+                                    {file.name}
+                                  </span>
+                                  <span className="text-slate-500 shrink-0">
+                                    ({formatFileSize(file.size)})
+                                  </span>
+                                </div>
+                                {file.dataUrl || file.previewUrl || file.url ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDoc(file)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-brand-700 hover:bg-brand-50 shrink-0"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    Lihat
+                                  </button>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-slate-400 italic pl-3">Tidak ada file dilampirkan</p>
+                        )
+                      ) : f.type === 'studi_kasus' ? (
+                        <div className="space-y-1.5 pl-3">
+                          {STUDI_KASUS_PROMPTS.map((pr) => {
+                            const ans = String(values[pr.id] || '').trim();
+                            return (
+                              <div
+                                key={pr.id}
+                                className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
+                              >
+                                <div className="flex items-center justify-between gap-2 mb-0.5">
+                                  <span className="font-bold text-slate-700">{pr.label}</span>
+                                  <span className="text-[11px] text-slate-500 tabular-nums">
+                                    {ans.length} karakter
+                                  </span>
+                                </div>
+                                <p className="text-slate-700 whitespace-pre-wrap">
+                                  {ans || '-'}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : f.type === 'url' ? (
+                        values[f.id] ? (
+                          <a
+                            href={String(values[f.id])}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 pl-3 font-semibold text-brand-700 hover:underline break-all"
+                          >
+                            {String(values[f.id])}
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        ) : (
+                          <p className="text-slate-400 pl-3">-</p>
+                        )
+                      ) : (
+                        <p className="text-slate-700 whitespace-pre-wrap pl-3">
+                          {formatAnswerSummary(values[f.id])}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="flex items-start gap-3 p-3.5 rounded-2xl border border-amber-300 bg-amber-50/80 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={confirmChecked}
+                onChange={(e) => setConfirmChecked(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-amber-400 text-brand-700 focus:ring-brand-500"
+              />
+              <span className="text-xs sm:text-sm font-semibold text-amber-950 leading-relaxed">
+                Saya menyatakan telah memeriksa seluruh jawaban dan dokumen di atas, serta memahami bahwa{' '}
+                <strong>data yang sudah dikumpulkan tidak dapat diubah</strong> setelah dikirim.
+              </span>
+            </label>
+          </div>
         ) : null}
       </Modal>
 
