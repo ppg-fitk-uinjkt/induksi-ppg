@@ -31,7 +31,7 @@ import { BeritaAcaraDocument } from '../../components/ui/BeritaAcaraDocument.jsx
 import { SignaturePad } from '../../components/ui/SignaturePad.jsx';
 
 export function FasilitatorBeritaAcara({ induksiId }) {
-  const { data, currentUser, generateBeritaAcara, pushToast } = useApp();
+  const { data, currentUser, generateBeritaAcara, syncFromDatabase, pushToast } = useApp();
   const isKetuaMode = currentUser?.role === 'peserta';
 
   const availableSessions = useMemo(() => {
@@ -56,6 +56,12 @@ export function FasilitatorBeritaAcara({ induksiId }) {
   const effectiveInduksiId = availableSessions.some((s) => s.id === selectedInduksiId)
     ? selectedInduksiId
     : availableSessions[0]?.id || '';
+
+  useEffect(() => {
+    if (getGasUrl() && effectiveInduksiId) {
+      syncFromDatabase(true);
+    }
+  }, [effectiveInduksiId]);
 
   const { template: effectiveTemplate, reporterScheme: baScheme } = useMemo(
     () => getEffectiveBAConfig(data, effectiveInduksiId),
@@ -208,6 +214,42 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         else statusLabel = 'Terkumpul';
       }
 
+      const detailParts = [];
+      const feedbackParts = [];
+      pSubs.forEach((s) => {
+        const asgObj = sessionAssignments.find((a) => a.id === s.assignmentId);
+        const fieldMap = new Map(((asgObj?.fields) || []).map((f) => [f.id, f]));
+        const itemScores = s.answers?._itemScores || {};
+        const itemNotes = s.answers?._itemNotes || {};
+
+        const fileItems = (s.files || []).map((f, fIdx) => {
+          const pf = f.fieldId ? fieldMap.get(f.fieldId) : null;
+          return {
+            key: `file_${fIdx}_${f.name}`,
+            label: pf?.label || f.name || `Item ${fIdx + 1}`,
+          };
+        });
+        const fieldItems = ((asgObj?.fields) || [])
+          .filter((f) => f.type !== 'file_upload' && s.answers?.[f.id] !== undefined && String(s.answers[f.id]).trim() !== '')
+          .map((f) => ({ key: `field_${f.id}`, label: f.label || 'Tugas' }));
+        const allItems = [...fileItems, ...fieldItems];
+
+        if (allItems.length > 0 && Object.keys(itemScores).length > 0) {
+          allItems.forEach((it, iIdx) => {
+            const sc = itemScores[it.key];
+            const nt = itemNotes[it.key];
+            if (sc !== undefined && sc !== '') {
+              detailParts.push(`${iIdx + 1}. ${it.label}: ${sc}${nt ? ` (${nt})` : ''}`);
+            }
+          });
+        } else if (s.score !== null && s.score !== undefined) {
+          detailParts.push(`${asgObj?.code || 'Tugas'}: ${s.score}`);
+        }
+        if (s.feedback && String(s.feedback).trim()) {
+          feedbackParts.push(String(s.feedback).trim());
+        }
+      });
+
       return {
         accountNo: peserta?.accountNo || '-',
         nim: peserta?.nim || peserta?.accountNo || '-',
@@ -215,6 +257,9 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         bidangStudi: peserta?.prodi || '-',
         statusLabel,
         nilaiAkhir,
+        finalScore: nilaiAkhir,
+        detailNilai: detailParts.join(' | ') || '-',
+        feedback: feedbackParts.join(' | ') || '-',
       };
     });
 

@@ -955,10 +955,11 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
       } catch (e) {}
     }
 
-    // Sisipkan Tabel {{Data Tugas}} / {{Rekapitulasi Nilai}} jika disediakan (kolom press)
+    // Sisipkan Tabel {{Data Tugas}} & {{Rekapitulasi Nilai}} (lengkap dengan nilai per item & catatan)
     if (Array.isArray(opts.task_rows)) {
       try {
         const tRows = opts.task_rows.map(function (r, idx) {
+          const finalSc = r.finalScore !== undefined && r.finalScore !== null ? r.finalScore : r.nilaiAkhir;
           return [
             String(idx + 1),
             String(r.accountNo || '-'),
@@ -966,13 +967,61 @@ function generateBaFromGoogleDoc_(templateDocId, targetFolderId, outputName, rep
             String(r.fullName || '-'),
             String(r.bidangStudi || '-'),
             String(r.statusLabel || '-'),
-            String(r.finalScore !== null && r.finalScore !== undefined ? r.finalScore : '-'),
+            String(finalSc !== null && finalSc !== undefined && finalSc !== '' ? finalSc : '-'),
           ];
         });
         const headers = ['No', 'Nomor Akun', 'NIM', 'Nama Lengkap', 'Bidang Studi', 'Status', 'Nilai Akhir'];
         const taskWidths = [20, 72, 56, 114, 72, 96, 40];
-        insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
-        insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
+        const hasTaskTbl = insertTableAtPlaceholder_(body, '\\{\\{\\s*Data Tugas\\s*\\}\\}', headers, tRows, taskWidths, [0, 6], 8);
+
+        const detailRows = opts.task_rows.map(function (r, idx) {
+          const finalSc = r.finalScore !== undefined && r.finalScore !== null ? r.finalScore : r.nilaiAkhir;
+          return [
+            String(idx + 1),
+            String(r.accountNo || '-'),
+            String(r.fullName || '-'),
+            String(r.detailNilai || '-'),
+            String(r.feedback || '-'),
+            String(finalSc !== null && finalSc !== undefined && finalSc !== '' ? finalSc : '-'),
+          ];
+        });
+        const detailHeaders = ['No', 'Nomor Akun', 'Nama Lengkap', 'Rincian Nilai & Catatan Per Tugas', 'Catatan Umum Dosen', 'Nilai Akhir'];
+        const detailWidths = [20, 70, 96, 160, 84, 40];
+        const hasRekapTag = insertTableAtPlaceholder_(body, '\\{\\{\\s*Rekapitulasi Nilai\\s*\\}\\}', detailHeaders, detailRows, detailWidths, [0, 5], 7.5);
+
+        // Jika template hanya punya {{Data Tugas}} tanpa {{Rekapitulasi Nilai}} dan ada rincian nilai/catatan, sisipkan tabel rincian di bawahnya
+        const hasAnyDetail = opts.task_rows.some(function (r) {
+          return (r.detailNilai && r.detailNilai !== '-') || (r.feedback && r.feedback !== '-');
+        });
+        if (hasTaskTbl && !hasRekapTag && hasAnyDetail) {
+          const tbls = body.getTables();
+          if (tbls.length > 0) {
+            const insertPos = body.getChildIndex(tbls[tbls.length - 1]) + 1;
+            const titleP = body.insertParagraph(insertPos, 'Rincian Nilai & Catatan Penilaian Dosen:');
+            titleP.editAsText().setBold(true).setFontSize(9);
+            titleP.setSpacingBefore(8);
+            titleP.setSpacingAfter(4);
+            const dt = body.insertTable(insertPos + 1, [detailHeaders].concat(detailRows));
+            try {
+              const dtAttrs = {};
+              dtAttrs[DocumentApp.Attribute.FONT_SIZE] = 7.5;
+              dt.setAttributes(dtAttrs);
+              dt.setBorderWidth(0.5);
+              dt.setBorderColor('#94a3b8');
+              for (let c = 0; c < detailWidths.length; c++) {
+                dt.setColumnWidth(c, detailWidths[c]);
+              }
+              const hRow = dt.getRow(0);
+              for (let c = 0; c < hRow.getNumCells(); c++) {
+                const cell = hRow.getCell(c);
+                cell.setBackgroundColor('#f1f5f9');
+                cell.setPaddingTop(3);
+                cell.setPaddingBottom(3);
+                cell.editAsText().setBold(true);
+              }
+            } catch (e) {}
+          }
+        }
       } catch (e) {}
     }
     // Mitigasi pintar: hanya sisipkan PageBreak jika sisa ruang di halaman tabel tidak muat (~155pt)
