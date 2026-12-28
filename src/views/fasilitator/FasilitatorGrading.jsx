@@ -373,13 +373,12 @@ export function FasilitatorGrading({ induksiId }) {
           <Button size="sm" variant="soft" icon={Timer} onClick={() => setSkModalOpen(true)}>
             Paket &amp; Timer Studi Kasus
           </Button>
-          {targetIndId && !isGradingFixed ? (
+          {targetIndId && !isGradingFixed && canFixateGrading ? (
             <Button
               size="sm"
               variant="danger"
               icon={Lock}
-              disabled={!canFixateGrading}
-              title={fixasiBlockReason || 'Fixasi & kunci permanen penilaian tugas'}
+              title="Fixasi & kunci permanen penilaian tugas"
               onClick={handleRequestFixasiGrading}
             >
               Fixasi Tugas
