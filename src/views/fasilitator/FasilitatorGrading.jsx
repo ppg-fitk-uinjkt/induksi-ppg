@@ -10,6 +10,9 @@ import {
   UploadCloud,
   Lock,
   ShieldCheck,
+  RotateCcw,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { exportGradingXlsx, parseGradingXlsx } from '../../utils/excelHelper.js';
@@ -110,6 +113,9 @@ export function FasilitatorGrading({ induksiId }) {
   const [query, setQuery] = useState('');
   const [skModalOpen, setSkModalOpen] = useState(false);
   const [fixConfirmOpen, setFixConfirmOpen] = useState(false);
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [bulkRevisionModalOpen, setBulkRevisionModalOpen] = useState(false);
+  const [bulkRevisionNote, setBulkRevisionNote] = useState('');
 
   // Modal Preview File/Link & Jawaban
   const [previewRow, setPreviewRow] = useState(null);
@@ -327,6 +333,50 @@ export function FasilitatorGrading({ induksiId }) {
     setFixConfirmOpen(false);
   };
 
+  const selectableRows = useMemo(
+    () =>
+      filteredRows.filter(
+        (r) => !Boolean((data.fixations || {})[`${r.induksi.id}::${currentUser?.id}`]?.gradingFixedAt)
+      ),
+    [filteredRows, data.fixations, currentUser?.id]
+  );
+
+  const allSelectableChecked =
+    selectableRows.length > 0 &&
+    selectableRows.every((r) => selectedRowKeys.includes(r.rowKey));
+
+  const toggleSelectAllRows = () => {
+    if (allSelectableChecked) {
+      setSelectedRowKeys([]);
+    } else {
+      setSelectedRowKeys(selectableRows.map((r) => r.rowKey));
+    }
+  };
+
+  const toggleSelectRow = (rowKey) => {
+    setSelectedRowKeys((prev) =>
+      prev.includes(rowKey) ? prev.filter((k) => k !== rowKey) : [...prev, rowKey]
+    );
+  };
+
+  const handleConfirmBulkRevision = (e) => {
+    e.preventDefault();
+    const targetRows = filteredRows.filter((r) => selectedRowKeys.includes(r.rowKey));
+    if (targetRows.length === 0) return;
+    const entries = targetRows.map((r) => ({
+      assignmentId: r.assignment.id,
+      induksiId: r.induksi.id,
+      participantId: r.peserta.id,
+      score: null,
+      status: 'revision',
+      feedback: bulkRevisionNote.trim(),
+    }));
+    gradeSubmissionsBatch(entries, currentUser?.id);
+    setSelectedRowKeys([]);
+    setBulkRevisionNote('');
+    setBulkRevisionModalOpen(false);
+  };
+
   const myAssignmentOptions = useMemo(() => {
     const map = new Map();
     allRows.forEach((r) => {
@@ -505,6 +555,33 @@ export function FasilitatorGrading({ induksiId }) {
         </div>
       </Card>
 
+      {selectedRowKeys.length > 0 ? (
+        <div className="px-4 py-3 rounded-2xl border border-amber-300 bg-amber-50 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm font-bold text-amber-950">
+            {selectedRowKeys.length} peserta/tugas dipilih untuk dikembalikan (Perlu Revisi)
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setSelectedRowKeys([])}
+            >
+              Batal Pilih
+            </Button>
+            <Button
+              size="sm"
+              icon={RotateCcw}
+              onClick={() => {
+                setBulkRevisionNote('');
+                setBulkRevisionModalOpen(true);
+              }}
+            >
+              Kembalikan / Revisi Massal ({selectedRowKeys.length})
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {filteredRows.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
@@ -517,6 +594,21 @@ export function FasilitatorGrading({ induksiId }) {
             <table className="w-full text-xs sm:text-sm">
               <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
                 <tr>
+                  <th className="px-3 py-3 text-center w-10">
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllRows}
+                      disabled={selectableRows.length === 0}
+                      title="Pilih semua baris yang belum difixasi"
+                      className="text-slate-500 hover:text-brand-700 disabled:opacity-40"
+                    >
+                      {allSelectableChecked ? (
+                        <CheckSquare className="w-4 h-4 text-brand-700" />
+                      ) : (
+                        <Square className="w-4 h-4" />
+                      )}
+                    </button>
+                  </th>
                   <th className="px-3.5 py-3 text-center w-10">No</th>
                   <th className="px-3.5 py-3 text-left">Nomor Akun</th>
                   <th className="px-3.5 py-3 text-left">Nama Peserta</th>
@@ -531,8 +623,30 @@ export function FasilitatorGrading({ induksiId }) {
                 {filteredRows.map((row, idx) => {
                   const sub = row.submission;
                   const items = extractSubmissionItems(row);
+                  const rowFixed = Boolean(
+                    (data.fixations || {})[`${row.induksi.id}::${currentUser?.id}`]?.gradingFixedAt
+                  );
+                  const isChecked = selectedRowKeys.includes(row.rowKey);
                   return (
-                    <tr key={row.rowKey} className="hover:bg-slate-50/70">
+                    <tr
+                      key={row.rowKey}
+                      className={isChecked ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}
+                    >
+                      <td className="px-3 py-3 text-center">
+                        <button
+                          type="button"
+                          disabled={rowFixed}
+                          onClick={() => toggleSelectRow(row.rowKey)}
+                          className="text-slate-400 hover:text-brand-700 disabled:opacity-30"
+                          aria-label={`Pilih ${row.peserta.fullName}`}
+                        >
+                          {isChecked ? (
+                            <CheckSquare className="w-4 h-4 text-brand-700" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      </td>
                       <td className="px-3.5 py-3 text-center text-slate-400 font-bold tabular-nums">
                         {idx + 1}
                       </td>
@@ -824,7 +938,7 @@ export function FasilitatorGrading({ induksiId }) {
                               type="number"
                               min={0}
                               max={gradeRow.assignment.maxScore || 100}
-                              required
+                              required={status !== 'revision'}
                               placeholder="Nilai"
                               value={itemScores[it.key] ?? ''}
                               onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
@@ -873,7 +987,7 @@ export function FasilitatorGrading({ induksiId }) {
                   type="number"
                   min={0}
                   max={gradeRow.assignment.maxScore || 100}
-                  required
+                  required={status !== 'revision'}
                   readOnly={isPerItemConfig}
                   disabled={isPerItemConfig}
                   value={score}
@@ -904,16 +1018,25 @@ export function FasilitatorGrading({ induksiId }) {
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-600 uppercase">
-                Umpan Balik / Catatan Dosen
+                Umpan Balik / Catatan Dosen {status === 'revision' ? '(Opsional)' : ''}
               </label>
               <textarea
                 rows={3}
-                required
-                placeholder="Tuliskan apresiasi atau catatan perbaikan untuk peserta..."
+                required={status !== 'revision'}
+                placeholder={
+                  status === 'revision'
+                    ? 'Catatan perbaikan untuk peserta (boleh dikosongkan)...'
+                    : 'Tuliskan apresiasi atau catatan perbaikan untuk peserta...'
+                }
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
               />
+              {status === 'revision' ? (
+                <p className="text-[11px] font-medium text-amber-800">
+                  Mode Perlu Revisi Peserta: nilai dan catatan boleh dikosongkan. Tugas akan dikembalikan agar peserta dapat mengunggah ulang.
+                </p>
+              ) : null}
             </div>
           </form>
         ) : null}
@@ -1015,6 +1138,42 @@ export function FasilitatorGrading({ induksiId }) {
             </p>
           ) : null}
         </div>
+      </Modal>
+
+      <Modal
+        open={bulkRevisionModalOpen}
+        onClose={() => setBulkRevisionModalOpen(false)}
+        title={`Kembalikan / Revisi Massal (${selectedRowKeys.length} Peserta)`}
+        description="Seluruh peserta terpilih akan berstatus Perlu Revisi agar dapat mengunggah ulang tugasnya."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBulkRevisionModalOpen(false)}>
+              Batal
+            </Button>
+            <Button type="submit" form="bulk-revision-form" icon={RotateCcw}>
+              Kembalikan ke Peserta
+            </Button>
+          </>
+        }
+      >
+        <form id="bulk-revision-form" onSubmit={handleConfirmBulkRevision} className="space-y-3.5">
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+            Anda memilih <strong>{selectedRowKeys.length}</strong> pengumpulan tugas untuk
+            dikembalikan (<strong>Perlu Revisi</strong>) tanpa perlu memasukkan nilai.
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-700">
+              Catatan Umum untuk Semua Peserta Terpilih (Opsional)
+            </label>
+            <textarea
+              rows={3}
+              placeholder="Contoh: Format file salah atau dokumen kurang lengkap, silakan unggah ulang (boleh dikosongkan)..."
+              value={bulkRevisionNote}
+              onChange={(e) => setBulkRevisionNote(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+            />
+          </div>
+        </form>
       </Modal>
     </div>
   );

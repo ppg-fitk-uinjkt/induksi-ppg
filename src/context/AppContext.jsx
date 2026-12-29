@@ -2002,11 +2002,12 @@ export function AppProvider({ children }) {
       const changedSubs = [];
 
       entries.forEach((entry) => {
+        const isRevision = entry.status === 'revision';
         const numericScore =
           entry.score === '' || entry.score === null || entry.score === undefined
             ? null
             : Number(entry.score);
-        if (numericScore === null || Number.isNaN(numericScore)) return;
+        if (!isRevision && (numericScore === null || Number.isNaN(numericScore))) return;
 
         const idx = nextSubs.findIndex(
           (s) => s.assignmentId === entry.assignmentId && s.participantId === entry.participantId
@@ -2018,7 +2019,8 @@ export function AppProvider({ children }) {
             ...existing,
             score: numericScore,
             status: entry.status || 'graded',
-            feedback: entry.feedback ?? existing.feedback ?? '',
+            feedback:
+              entry.feedback !== undefined ? entry.feedback : existing.feedback ?? '',
             gradedBy,
             gradedAt: now,
             gradingHistory: [
