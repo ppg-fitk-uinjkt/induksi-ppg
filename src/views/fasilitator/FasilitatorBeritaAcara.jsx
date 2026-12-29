@@ -569,22 +569,24 @@ export function FasilitatorBeritaAcara({ induksiId }) {
     const mySubs = data.submissions.filter(
       (s) => s.induksiId === effectiveInduksiId && myParticipantIds.has(s.participantId)
     );
-    const gradedCount = mySubs.filter(
-      (s) => s.status === 'graded' || (s.score !== null && s.score !== undefined)
-    ).length;
+    const gradedCount = mySubs.filter((s) => s.status === 'graded').length;
     const ungradedSubmittedCount = mySubs.filter((s) => s.status === 'submitted').length;
+    const revisionCount = mySubs.filter((s) => s.status === 'revision').length;
     const hasAssignments = sessionAssignments.length > 0;
     let blockReason = '';
-    if (hasAssignments && gradedCount === 0) {
-      blockReason =
-        'Belum ada tugas yang dinilai sama sekali pada sesi ini. Nilai tugas mahasiswa terlebih dahulu sebelum membuat Berita Acara.';
+    if (hasAssignments && revisionCount > 0) {
+      blockReason = `Masih ada ${revisionCount} tugas mahasiswa berstatus Perlu Revisi. Mahasiswa harus memperbaiki dan Dosen wajib menilai ulang sebelum membuat Berita Acara.`;
     } else if (hasAssignments && ungradedSubmittedCount > 0) {
       blockReason = `Masih ada ${ungradedSubmittedCount} tugas yang sudah dikumpulkan mahasiswa tetapi belum dinilai. Harap nilai seluruh tugas yang masuk sebelum generate Berita Acara.`;
+    } else if (hasAssignments && gradedCount === 0) {
+      blockReason =
+        'Belum ada tugas yang dinilai sama sekali pada sesi ini. Nilai tugas mahasiswa terlebih dahulu sebelum membuat Berita Acara.';
     }
     return {
       hasAssignments,
       gradedCount,
       ungradedSubmittedCount,
+      revisionCount,
       hasBlocker: Boolean(blockReason),
       blockReason,
     };
@@ -897,10 +899,12 @@ export function FasilitatorBeritaAcara({ induksiId }) {
                     {gradingAudit.hasAssignments ? (
                       <Badge tone={gradingAudit.hasBlocker ? 'danger' : 'brand'}>
                         Penilaian Masuk:{' '}
-                        {gradingAudit.gradedCount === 0
-                          ? 'Belum Dinilai Sama Sekali'
+                        {gradingAudit.revisionCount > 0
+                          ? `${gradingAudit.revisionCount} Perlu Revisi`
                           : gradingAudit.ungradedSubmittedCount > 0
                           ? `${gradingAudit.ungradedSubmittedCount} Menunggu Nilai`
+                          : gradingAudit.gradedCount === 0
+                          ? 'Belum Dinilai Sama Sekali'
                           : `${gradingAudit.gradedCount} Sudah Dinilai`}
                       </Badge>
                     ) : null}

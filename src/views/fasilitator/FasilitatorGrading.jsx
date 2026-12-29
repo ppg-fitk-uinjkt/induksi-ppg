@@ -303,20 +303,26 @@ export function FasilitatorGrading({ induksiId }) {
   const targetUngradedSubmittedCount = targetSessionRows.filter(
     (r) => r.status === 'submitted'
   ).length;
+  const targetRevisionCount = targetSessionRows.filter(
+    (r) => r.status === 'revision'
+  ).length;
   const targetNotSubmittedCount = targetSessionRows.filter(
     (r) => r.status === 'not_submitted'
   ).length;
   const canFixateGrading =
     targetSessionRows.length > 0 &&
     targetGradedCount > 0 &&
-    targetUngradedSubmittedCount === 0;
+    targetUngradedSubmittedCount === 0 &&
+    targetRevisionCount === 0;
   const fixasiBlockReason =
     targetSessionRows.length === 0
       ? 'Belum ada data penugasan pada sesi ini.'
-      : targetGradedCount === 0
-      ? 'Fixasi Tugas belum aktif: belum ada tugas yang terkumpul & dinilai.'
+      : targetRevisionCount > 0
+      ? `Fixasi Tugas belum aktif: masih ada ${targetRevisionCount} tugas berstatus Perlu Revisi yang belum selesai diperbaiki & dinilai.`
       : targetUngradedSubmittedCount > 0
       ? `Fixasi Tugas belum aktif: masih ada ${targetUngradedSubmittedCount} tugas terkumpul yang belum dinilai.`
+      : targetGradedCount === 0
+      ? 'Fixasi Tugas belum aktif: belum ada tugas yang terkumpul & dinilai.'
       : '';
 
   const handleRequestFixasiGrading = () => {
