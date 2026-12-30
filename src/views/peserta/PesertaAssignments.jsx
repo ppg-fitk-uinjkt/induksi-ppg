@@ -158,6 +158,17 @@ export function PesertaAssignments({ induksiId }) {
   const getEffectiveDueForAssignment = (asg, skCtx) => {
     if (!asg) return null;
     const induksi = data.induksiList.find((i) => i.id === asg.induksiId);
+    const sub = data.submissions.find(
+      (s) => s.assignmentId === asg.id && s.participantId === currentUser?.id
+    );
+    const rawRevDue =
+      sub?.status === 'revision'
+        ? sub.revisionDueAt || sub.answers?._revisionDueAt || ''
+        : '';
+    if (rawRevDue) {
+      return rawRevDue.length === 16 ? `${rawRevDue}:00+07:00` : rawRevDue;
+    }
+
     const myPlot = data.plotting.find(
       (p) => p.induksiId === asg.induksiId && p.participantId === currentUser?.id
     );
@@ -403,7 +414,11 @@ export function PesertaAssignments({ induksiId }) {
                           : sub.status === 'upload_failed'
                           ? 'Gagal Upload (Kirim Ulang)'
                           : sub.status === 'revision'
-                          ? 'Perlu Revisi'
+                          ? (sub.revisionDueAt || sub.answers?._revisionDueAt)
+                            ? `Revisi s/d ${formatDateTimeID(
+                                sub.revisionDueAt || sub.answers?._revisionDueAt
+                              )}`
+                            : 'Perlu Revisi'
                           : 'Terkumpul'}
                       </Badge>
                     ) : (

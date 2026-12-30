@@ -1854,6 +1854,7 @@ export function AppProvider({ children }) {
 
       // Kumpulkan link URL yang diinput peserta & cek keterbacaan aksesnya
       const cleanAnswers = { ...rawAnswers };
+      delete cleanAnswers._revisionDueAt;
       const urlEntries = Object.entries(cleanAnswers)
         .filter(([k, v]) => !k.startsWith('_') && typeof v === 'string' && /^https?:\/\//i.test(v.trim()))
         .map(([k, v]) => ({ fieldId: k, url: v.trim() }));
@@ -1904,6 +1905,7 @@ export function AppProvider({ children }) {
         folderUrl: resolvedFolderUrl,
         fileLinks: fileLinkLines,
         linkAccessStatus,
+        revisionDueAt: '',
         status: nextStatus,
         score: existing?.score ?? null,
         feedback: existing?.feedback || '',
@@ -1970,6 +1972,7 @@ export function AppProvider({ children }) {
       gradedBy,
       itemScores,
       itemNotes,
+      revisionDueAt,
     }) => {
       if (isReadOnlyInspect) {
         pushToast('Mode Lihat Saja (Admin): tidak dapat menyimpan penilaian.', 'warning');
@@ -1980,6 +1983,8 @@ export function AppProvider({ children }) {
         numericScore !== null && !Number.isNaN(numericScore) && status === 'revision'
           ? 'graded'
           : status;
+      const cleanRevDue =
+        effectiveStatus === 'revision' && revisionDueAt ? String(revisionDueAt).trim() : '';
       const now = nowWibIso();
       const existing = data.submissions.find(
         (s) =>
@@ -2010,19 +2015,20 @@ export function AppProvider({ children }) {
             gradedAt: now,
           },
         ];
-        const mergedAnswers =
-          itemScores || itemNotes
-            ? {
-                ...(existing.answers || {}),
-                ...(itemScores ? { _itemScores: itemScores } : {}),
-                ...(itemNotes ? { _itemNotes: itemNotes } : {}),
-              }
-            : existing.answers || {};
+        const mergedAnswers = {
+          ...(existing.answers || {}),
+          ...(itemScores ? { _itemScores: itemScores } : {}),
+          ...(itemNotes ? { _itemNotes: itemNotes } : {}),
+        };
+        if (cleanRevDue) mergedAnswers._revisionDueAt = cleanRevDue;
+        else delete mergedAnswers._revisionDueAt;
+
         savedSub = {
           ...existing,
           answers: mergedAnswers,
           score: numericScore,
           status: effectiveStatus,
+          revisionDueAt: cleanRevDue,
           feedback,
           gradedBy,
           gradedAt: now,
@@ -2040,17 +2046,20 @@ export function AppProvider({ children }) {
           ],
         }));
       } else {
+        const newAnswers = {
+          ...(itemScores ? { _itemScores: itemScores } : {}),
+          ...(itemNotes ? { _itemNotes: itemNotes } : {}),
+        };
+        if (cleanRevDue) newAnswers._revisionDueAt = cleanRevDue;
         savedSub = {
           id: `sub-${assignmentId}-${participantId}`,
           assignmentId,
           induksiId,
           participantId,
-          answers: {
-            ...(itemScores ? { _itemScores: itemScores } : {}),
-            ...(itemNotes ? { _itemNotes: itemNotes } : {}),
-          },
+          answers: newAnswers,
           files: [],
           status: effectiveStatus,
+          revisionDueAt: cleanRevDue,
           score: numericScore,
           feedback,
           gradedBy,
@@ -2100,6 +2109,8 @@ export function AppProvider({ children }) {
             ? null
             : Number(entry.score);
         if (!isRevision && (numericScore === null || Number.isNaN(numericScore))) return;
+        const cleanRevDue =
+          isRevision && entry.revisionDueAt ? String(entry.revisionDueAt).trim() : '';
 
         const idx = nextSubs.findIndex(
           (s) => s.assignmentId === entry.assignmentId && s.participantId === entry.participantId
@@ -2107,8 +2118,13 @@ export function AppProvider({ children }) {
         if (idx >= 0) {
           const existing = nextSubs[idx];
           const prevHist = Array.isArray(existing.gradingHistory) ? existing.gradingHistory : [];
+          const nextAnswers = { ...(existing.answers || {}) };
+          if (cleanRevDue) nextAnswers._revisionDueAt = cleanRevDue;
+          else delete nextAnswers._revisionDueAt;
           const updated = {
             ...existing,
+            answers: nextAnswers,
+            revisionDueAt: cleanRevDue,
             score: numericScore,
             status: entry.status || 'graded',
             feedback:
@@ -2128,6 +2144,7 @@ export function AppProvider({ children }) {
           nextSubs[idx] = updated;
           changedSubs.push(updated);
         } else {
+          const newAnswers = cleanRevDue ? { _revisionDueAt: cleanRevDue } : {};
           const created = {
             id: `sub-${entry.assignmentId}-${entry.participantId}-${Date.now()}-${Math.random()
               .toString(36)
@@ -2135,7 +2152,8 @@ export function AppProvider({ children }) {
             assignmentId: entry.assignmentId,
             induksiId: entry.induksiId,
             participantId: entry.participantId,
-            answers: {},
+            answers: newAnswers,
+            revisionDueAt: cleanRevDue,
             files: [],
             status: entry.status || 'graded',
             score: numericScore,

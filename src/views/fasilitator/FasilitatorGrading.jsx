@@ -116,6 +116,7 @@ export function FasilitatorGrading({ induksiId }) {
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [bulkRevisionModalOpen, setBulkRevisionModalOpen] = useState(false);
   const [bulkRevisionNote, setBulkRevisionNote] = useState('');
+  const [bulkRevisionDueAt, setBulkRevisionDueAt] = useState('');
 
   // Modal Preview File/Link & Jawaban
   const [previewRow, setPreviewRow] = useState(null);
@@ -129,6 +130,26 @@ export function FasilitatorGrading({ induksiId }) {
   const [itemNotes, setItemNotes] = useState({});
   const [status, setStatus] = useState('graded');
   const [feedback, setFeedback] = useState('');
+  const [revisionDueAt, setRevisionDueAt] = useState('');
+
+  const isRowNormalDueExpired = (row) => {
+    if (!row) return false;
+    const plot = data.plotting.find(
+      (p) => p.induksiId === row.induksi?.id && p.participantId === row.peserta?.id
+    );
+    const dueIso = plot?.execEndAt
+      ? `${String(plot.execEndAt).slice(0, 16)}:00+07:00`
+      : plot?.execDate
+      ? `${plot.execDate}T${
+          /^([01]\d|2[0-3]):[0-5]\d$/.test(plot.execEndTime || '')
+            ? plot.execEndTime
+            : '23:59'
+        }:00+07:00`
+      : row.assignment?.dueAt || row.induksi?.endAt || '';
+    if (!dueIso) return false;
+    const ms = new Date(dueIso).getTime();
+    return !Number.isNaN(ms) && ms < Date.now();
+  };
 
   useEffect(() => {
     setFilterInduksi(induksiId || 'all');
@@ -206,6 +227,9 @@ export function FasilitatorGrading({ induksiId }) {
     setScore(row.submission?.score ?? '');
     setStatus(row.submission?.status === 'revision' ? 'revision' : 'graded');
     setFeedback(row.submission?.feedback || '');
+    const savedRevDue =
+      row.submission?.revisionDueAt || row.submission?.answers?._revisionDueAt || '';
+    setRevisionDueAt(savedRevDue ? String(savedRevDue).slice(0, 16) : '');
     setGradeRow(row);
   };
 
@@ -243,6 +267,8 @@ export function FasilitatorGrading({ induksiId }) {
       gradedBy: currentUser?.id,
       itemScores: isPerItemMode ? itemScores : undefined,
       itemNotes: isPerItemMode ? itemNotes : undefined,
+      revisionDueAt:
+        status === 'revision' && revisionDueAt ? `${revisionDueAt}:00+07:00` : '',
     });
     setGradeRow(null);
   };
@@ -396,10 +422,12 @@ export function FasilitatorGrading({ induksiId }) {
       score: null,
       status: 'revision',
       feedback: bulkRevisionNote.trim(),
+      revisionDueAt: bulkRevisionDueAt ? `${bulkRevisionDueAt}:00+07:00` : '',
     }));
     gradeSubmissionsBatch(entries, currentUser?.id);
     setSelectedRowKeys([]);
     setBulkRevisionNote('');
+    setBulkRevisionDueAt('');
     setBulkRevisionModalOpen(false);
   };
 
@@ -626,6 +654,7 @@ export function FasilitatorGrading({ induksiId }) {
               icon={RotateCcw}
               onClick={() => {
                 setBulkRevisionNote('');
+                setBulkRevisionDueAt('');
                 setBulkRevisionModalOpen(true);
               }}
             >
@@ -1111,9 +1140,29 @@ export function FasilitatorGrading({ induksiId }) {
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
               />
               {status === 'revision' ? (
-                <p className="text-[11px] font-medium text-amber-800">
-                  Mode Perlu Revisi Peserta: nilai dan catatan boleh dikosongkan. Tugas akan dikembalikan agar peserta dapat mengunggah ulang.
-                </p>
+                <div className="space-y-2 pt-2">
+                  <p className="text-[11px] font-medium text-amber-800">
+                    Mode Perlu Revisi Peserta: nilai dan catatan boleh dikosongkan. Tugas akan dikembalikan agar peserta dapat mengunggah ulang.
+                  </p>
+                  {isRowNormalDueExpired(gradeRow) || revisionDueAt ? (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                      <label className="block text-xs font-bold text-amber-950">
+                        Deadline Revisi / Perpanjangan di Luar Jadwal (WIB)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={revisionDueAt}
+                        onChange={(e) => setRevisionDueAt(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm"
+                      />
+                      <p className="text-[11px] text-amber-800">
+                        {isRowNormalDueExpired(gradeRow)
+                          ? 'Waktu pengerjaan utama sudah habis — atur deadline ini agar mahasiswa dapat mengumpulkan/revisi.'
+                          : 'Opsional: isi jika ingin memberi batas waktu khusus untuk revisi mahasiswa.'}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </form>
@@ -1251,6 +1300,27 @@ export function FasilitatorGrading({ induksiId }) {
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
             />
           </div>
+          {(() => {
+            const selectedRowsList = filteredRows.filter((r) => selectedRowKeys.includes(r.rowKey));
+            const hasExpired = selectedRowsList.some(isRowNormalDueExpired);
+            if (!hasExpired && !bulkRevisionDueAt) return null;
+            return (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                <label className="block text-xs font-bold text-amber-950">
+                  Deadline Revisi / Perpanjangan di Luar Jadwal (WIB)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={bulkRevisionDueAt}
+                  onChange={(e) => setBulkRevisionDueAt(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm"
+                />
+                <p className="text-[11px] text-amber-800">
+                  Waktu pengerjaan utama sudah habis pada sebagian/seluruh peserta terpilih — tentukan batas waktu revisi agar mahasiswa tetap dapat mengumpulkan.
+                </p>
+              </div>
+            );
+          })()}
         </form>
       </Modal>
       <Modal

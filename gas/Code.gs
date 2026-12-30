@@ -1629,16 +1629,18 @@ function pullAllDatabase_() {
   });
 
   const submissions = readSheetObjects_('Submissions').map(function (r) {
+    const parsedAnswers = safeParse(r.answers_json, {});
     return {
       id: r.id,
       assignmentId: r.assignment_id,
       induksiId: r.induksi_id,
       participantId: r.participant_id,
-      answers: safeParse(r.answers_json, {}),
+      answers: parsedAnswers,
       files: safeParse(r.files_json, []),
       folderUrl: r.folder_url || '',
       fileLinks: r.file_links || '',
       linkAccessStatus: r.link_access_status || '',
+      revisionDueAt: parsedAnswers._revisionDueAt || '',
       status: r.status || 'submitted',
       score: r.score !== '' && r.score !== null ? Number(r.score) : null,
       feedback: r.feedback || '',
