@@ -96,6 +96,24 @@ export function AppProvider({ children }) {
                 ? [currentAdmin, ...remoteUsers]
                 : remoteUsers;
 
+            const dedupSubsMap = new Map();
+            (res.data.submissions || []).forEach((s) => {
+              const key = `${s.assignmentId}::${s.participantId}`;
+              const prevSub = dedupSubsMap.get(key);
+              if (!prevSub) {
+                dedupSubsMap.set(key, s);
+                return;
+              }
+              const sTime = String(s.gradedAt || s.submittedAt || '');
+              const pTime = String(prevSub.gradedAt || prevSub.submittedAt || '');
+              if (
+                (s.status === 'graded' && prevSub.status !== 'graded') ||
+                (s.status === prevSub.status && sTime >= pTime)
+              ) {
+                dedupSubsMap.set(key, s);
+              }
+            });
+
             return {
               ...prev,
               users: mergedUsers,
@@ -104,7 +122,7 @@ export function AppProvider({ children }) {
               ketuaKelasByInduksi: res.data.ketuaKelasByInduksi || {},
               attendance: res.data.attendance || [],
               assignments: res.data.assignments || [],
-              submissions: res.data.submissions || [],
+              submissions: Array.from(dedupSubsMap.values()),
               studiKasusBank: res.data.studiKasusBank || [],
               studiKasusSchedules: res.data.studiKasusSchedules || [],
               beritaAcara: res.data.beritaAcara || [],
@@ -145,11 +163,26 @@ export function AppProvider({ children }) {
     [currentUserId, pushToast]
   );
 
-  // Tarik data terbaru dari Google Sheets otomatis saat halaman dibuka
+  // Tarik data terbaru dari Google Sheets otomatis saat halaman dibuka & saat tab kembali aktif
   useEffect(() => {
     if (!getGasUrl()) return;
     if (currentUserId) {
       syncFromDatabase(true);
+      let lastFocusSync = Date.now();
+      const handleFocusSync = () => {
+        if (document.visibilityState === 'hidden') return;
+        const now = Date.now();
+        if (now - lastFocusSync > 20000) {
+          lastFocusSync = now;
+          syncFromDatabase(true);
+        }
+      };
+      window.addEventListener('focus', handleFocusSync);
+      document.addEventListener('visibilitychange', handleFocusSync);
+      return () => {
+        window.removeEventListener('focus', handleFocusSync);
+        document.removeEventListener('visibilitychange', handleFocusSync);
+      };
     } else {
       callGasApi('settings.pullPublic', {})
         .then((res) => {
@@ -1552,16 +1585,31 @@ export function AppProvider({ children }) {
         dynamicSubCols[`sub_${idx + 1}_catatan`] = itemNotes[key] ?? '';
       });
 
+      const filesList = Array.isArray(s.files) ? s.files : [];
+      const cleanAnswers = s.answers || {};
+      const urlAnswers = Object.entries(cleanAnswers)
+        .filter(([k, v]) => !k.startsWith('_') && typeof v === 'string' && /^https?:\/\//i.test(v.trim()))
+        .map(([, v]) => v.trim());
+      const rebuiltFileLinks =
+        s.fileLinks ||
+        [
+          ...filesList.filter((f) => f?.url).map((f, i) => `${i + 1}. ${f.name}: ${f.url}`),
+          ...urlAnswers.map((u, i) => `${filesList.length + i + 1}. Link: ${u}`),
+        ].join('\n');
+      const rebuiltLinkAccess =
+        s.linkAccessStatus ||
+        (filesList.some((f) => f?.url) ? 'File Drive internal: Dapat Diakses' : '');
+
       return {
         id: s.id,
         assignment_id: s.assignmentId,
         induksi_id: s.induksiId,
         participant_id: s.participantId,
-        answers_json: JSON.stringify(s.answers || {}),
-        files_json: JSON.stringify(s.files || []),
+        answers_json: JSON.stringify(cleanAnswers),
+        files_json: JSON.stringify(filesList),
         folder_url: s.folderUrl || '',
-        file_links: s.fileLinks || '',
-        link_access_status: s.linkAccessStatus || '',
+        file_links: rebuiltFileLinks,
+        link_access_status: rebuiltLinkAccess,
         status: s.status || 'submitted',
         score: s.score ?? '',
         nilai_akhir: s.score ?? '',
@@ -1928,6 +1976,10 @@ export function AppProvider({ children }) {
         return;
       }
       const numericScore = score === '' || score === null ? null : Number(score);
+      const effectiveStatus =
+        numericScore !== null && !Number.isNaN(numericScore) && status === 'revision'
+          ? 'graded'
+          : status;
       const now = nowWibIso();
       const existing = data.submissions.find(
         (s) =>
@@ -1970,7 +2022,7 @@ export function AppProvider({ children }) {
           ...existing,
           answers: mergedAnswers,
           score: numericScore,
-          status,
+          status: effectiveStatus,
           feedback,
           gradedBy,
           gradedAt: now,
@@ -1978,11 +2030,18 @@ export function AppProvider({ children }) {
         };
         setData((prev) => ({
           ...prev,
-          submissions: prev.submissions.map((s) => (s.id === existing.id ? savedSub : s)),
+          submissions: [
+            savedSub,
+            ...prev.submissions.filter(
+              (s) =>
+                s.id !== existing.id &&
+                !(s.assignmentId === assignmentId && s.participantId === participantId)
+            ),
+          ],
         }));
       } else {
         savedSub = {
-          id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          id: `sub-${assignmentId}-${participantId}`,
           assignmentId,
           induksiId,
           participantId,
@@ -1991,7 +2050,7 @@ export function AppProvider({ children }) {
             ...(itemNotes ? { _itemNotes: itemNotes } : {}),
           },
           files: [],
-          status,
+          status: effectiveStatus,
           score: numericScore,
           feedback,
           gradedBy,

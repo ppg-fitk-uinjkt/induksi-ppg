@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
+import { getGasUrl } from '../../utils/gasClient.js';
 import { STUDI_KASUS_PROMPTS } from '../../data/seedData.js';
 import { Card } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -28,7 +29,7 @@ function msToWibIso(ms) {
 }
 
 export function PesertaAssignments({ induksiId }) {
-  const { data, currentUser, submitAssignment, pushToast } = useApp();
+  const { data, currentUser, submitAssignment, syncFromDatabase, pushToast } = useApp();
   const [activeAsg, setActiveAsg] = useState(null);
   const [values, setValues] = useState({});
   const [files, setFiles] = useState([]);
@@ -37,6 +38,12 @@ export function PesertaAssignments({ induksiId }) {
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (getGasUrl()) {
+      syncFromDatabase(true);
+    }
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setTick((t) => t + 1), 1000);

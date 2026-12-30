@@ -119,6 +119,7 @@ export function FasilitatorGrading({ induksiId }) {
 
   // Modal Preview File/Link & Jawaban
   const [previewRow, setPreviewRow] = useState(null);
+  const [previewAllRow, setPreviewAllRow] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
 
   // Modal Penilaian Manual
@@ -222,6 +223,7 @@ export function FasilitatorGrading({ induksiId }) {
     if (nums.length > 0) {
       const avg = Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10;
       setScore(String(avg));
+      setStatus((prev) => (prev === 'revision' ? 'graded' : prev));
     } else {
       setScore('');
     }
@@ -796,6 +798,15 @@ export function FasilitatorGrading({ induksiId }) {
             <Button variant="secondary" onClick={() => setPreviewRow(null)}>
               Tutup
             </Button>
+            {previewRow && extractSubmissionItems(previewRow).length > 0 ? (
+              <Button
+                variant="soft"
+                icon={Eye}
+                onClick={() => setPreviewAllRow(previewRow)}
+              >
+                Preview Semua Tugas (1 Scroll)
+              </Button>
+            ) : null}
             {previewRow ? (
               <Button
                 icon={ClipboardCheck}
@@ -939,9 +950,20 @@ export function FasilitatorGrading({ induksiId }) {
             {isPerItemConfig ? (
               gradeRowItems.length > 0 ? (
                 <div className="space-y-2.5 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                  <p className="text-xs font-extrabold uppercase text-slate-700">
-                    Nilai &amp; Catatan Per Tugas yang Dikumpulkan ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold uppercase text-slate-700">
+                      Nilai &amp; Catatan Per Tugas yang Dikumpulkan ({gradeRowItems.length} Item — Nilai Akhir Otomatis Rata-Rata)
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="soft"
+                      icon={Eye}
+                      onClick={() => setPreviewAllRow(gradeRow)}
+                    >
+                      Preview Semua Tugas
+                    </Button>
+                  </div>
                   <div className="space-y-2.5">
                     {gradeRowItems.map((it, idx) => {
                       const openUrl = it.url || it.previewUrl || it.dataUrl || '';
@@ -1043,7 +1065,12 @@ export function FasilitatorGrading({ induksiId }) {
                   disabled={isPerItemConfig}
                   value={score}
                   onChange={(e) => {
-                    if (!isPerItemConfig) setScore(e.target.value);
+                    if (!isPerItemConfig) {
+                      setScore(e.target.value);
+                      if (e.target.value !== '') {
+                        setStatus((prev) => (prev === 'revision' ? 'graded' : prev));
+                      }
+                    }
                   }}
                   className={`w-full h-11 px-4 rounded-xl border text-base font-extrabold tabular-nums ${
                     isPerItemConfig
@@ -1225,6 +1252,82 @@ export function FasilitatorGrading({ induksiId }) {
             />
           </div>
         </form>
+      </Modal>
+      <Modal
+        open={Boolean(previewAllRow)}
+        onClose={() => setPreviewAllRow(null)}
+        title={
+          previewAllRow
+            ? `Preview Semua Tugas — ${previewAllRow.peserta.fullName} (${previewAllRow.assignment.code})`
+            : 'Preview Semua Tugas'
+        }
+        description="Seluruh berkas, link, dan jawaban mahasiswa dihimpun dalam satu halaman gulir (scroll)."
+        size="2xl"
+        footer={
+          <Button variant="secondary" onClick={() => setPreviewAllRow(null)}>
+            Tutup Preview
+          </Button>
+        }
+      >
+        {previewAllRow ? (
+          <div className="max-h-[72vh] overflow-y-auto space-y-5 pr-1">
+            {extractSubmissionItems(previewAllRow).map((it, idx) => {
+              const rawSrc = it.url || it.dataUrl || it.previewUrl || '';
+              const embedSrc = rawSrc.includes('drive.google.com')
+                ? rawSrc.replace(/\/view(\?.*)?$/, '/preview').replace(/\/edit(\?.*)?$/, '/preview')
+                : rawSrc;
+              const isImg =
+                (it.type || '').startsWith('image/') ||
+                /\.(png|jpg|jpeg|webp|gif)$/i.test(it.label || '');
+              return (
+                <div
+                  key={it.key}
+                  className="rounded-2xl border border-slate-200 bg-white overflow-hidden"
+                >
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-800">
+                      {idx + 1}. {it.label}
+                    </span>
+                    {rawSrc ? (
+                      <a
+                        href={rawSrc}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-brand-700 hover:bg-brand-50"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Buka di Tab Baru
+                      </a>
+                    ) : null}
+                  </div>
+                  <div className="p-3 bg-slate-50/40">
+                    {it.kind === 'text' && it.answerText ? (
+                      <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-line p-2">
+                        {it.answerText}
+                      </p>
+                    ) : isImg && embedSrc ? (
+                      <img
+                        src={embedSrc}
+                        alt={it.label}
+                        className="max-h-[460px] mx-auto rounded-xl border border-slate-200 object-contain"
+                      />
+                    ) : embedSrc ? (
+                      <iframe
+                        src={embedSrc}
+                        title={it.label}
+                        className="w-full h-[480px] rounded-xl border border-slate-200 bg-white"
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-400 italic p-2">
+                        Tidak ada pratinjau tersedia.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

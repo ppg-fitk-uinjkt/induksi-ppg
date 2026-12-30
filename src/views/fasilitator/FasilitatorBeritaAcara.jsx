@@ -567,12 +567,30 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         .filter((p) => p.induksiId === effectiveInduksiId && p.facilitatorId === currentUser?.id)
         .map((p) => p.participantId)
     );
-    const mySubs = data.submissions.filter(
+    const rawMySubs = data.submissions.filter(
       (s) =>
         s.induksiId === effectiveInduksiId &&
         activeAsgIds.has(s.assignmentId) &&
         myParticipantIds.has(s.participantId)
     );
+    const subByPair = new Map();
+    rawMySubs.forEach((s) => {
+      const k = `${s.assignmentId}::${s.participantId}`;
+      const prev = subByPair.get(k);
+      if (!prev) {
+        subByPair.set(k, s);
+        return;
+      }
+      const sTime = String(s.gradedAt || s.submittedAt || '');
+      const pTime = String(prev.gradedAt || prev.submittedAt || '');
+      if (
+        (s.status === 'graded' && prev.status !== 'graded') ||
+        (s.status === prev.status && sTime >= pTime)
+      ) {
+        subByPair.set(k, s);
+      }
+    });
+    const mySubs = Array.from(subByPair.values());
     const gradedCount = mySubs.filter((s) => s.status === 'graded').length;
     const ungradedSubmittedSubs = mySubs.filter((s) => s.status === 'submitted');
     const ungradedSubmittedCount = ungradedSubmittedSubs.length;
