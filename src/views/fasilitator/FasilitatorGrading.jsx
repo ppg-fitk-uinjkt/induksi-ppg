@@ -106,7 +106,7 @@ function extractSubmissionItems(row) {
 }
 
 export function FasilitatorGrading({ induksiId }) {
-  const { data, currentUser, gradeSubmission, gradeSubmissionsBatch, fixateSessionData, pushToast } = useApp();
+  const { data, currentUser, gradeSubmission, gradeSubmissionsBatch, fixateSessionData, unfixateSessionData, pushToast } = useApp();
   const [filterInduksi, setFilterInduksi] = useState(induksiId || 'all');
   const [filterAssignment, setFilterAssignment] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -294,18 +294,30 @@ export function FasilitatorGrading({ induksiId }) {
   const targetIndObj = data.induksiList.find((i) => i.id === targetIndId);
   const gradingFixEntry = (data.fixations || {})[`${targetIndId}::${currentUser?.id}`];
   const isGradingFixed = Boolean(gradingFixEntry?.gradingFixedAt);
+  const isGradingLockedByBA = useMemo(
+    () =>
+      data.beritaAcara.some(
+        (ba) =>
+          ba.induksiId === targetIndId &&
+          (ba.facilitatorId === currentUser?.id ||
+            ba.autoSnapshot?.facilitatorName === currentUser?.fullName)
+      ),
+    [data.beritaAcara, targetIndId, currentUser]
+  );
 
   const targetSessionRows = useMemo(
     () => allRows.filter((r) => r.induksi.id === targetIndId),
     [allRows, targetIndId]
   );
   const targetGradedCount = targetSessionRows.filter((r) => r.status === 'graded').length;
-  const targetUngradedSubmittedCount = targetSessionRows.filter(
+  const targetUngradedSubmittedRows = targetSessionRows.filter(
     (r) => r.status === 'submitted'
-  ).length;
-  const targetRevisionCount = targetSessionRows.filter(
+  );
+  const targetUngradedSubmittedCount = targetUngradedSubmittedRows.length;
+  const targetRevisionRows = targetSessionRows.filter(
     (r) => r.status === 'revision'
-  ).length;
+  );
+  const targetRevisionCount = targetRevisionRows.length;
   const targetNotSubmittedCount = targetSessionRows.filter(
     (r) => r.status === 'not_submitted'
   ).length;
@@ -318,9 +330,15 @@ export function FasilitatorGrading({ induksiId }) {
     targetSessionRows.length === 0
       ? 'Belum ada data penugasan pada sesi ini.'
       : targetRevisionCount > 0
-      ? `Fixasi Tugas belum aktif: masih ada ${targetRevisionCount} tugas berstatus Perlu Revisi yang belum selesai diperbaiki & dinilai.`
+      ? `Fixasi Tugas belum aktif: masih ada ${targetRevisionCount} tugas berstatus Perlu Revisi (${targetRevisionRows
+          .slice(0, 3)
+          .map((r) => r.peserta.fullName)
+          .join(', ')}${targetRevisionCount > 3 ? ', ...' : ''}).`
       : targetUngradedSubmittedCount > 0
-      ? `Fixasi Tugas belum aktif: masih ada ${targetUngradedSubmittedCount} tugas terkumpul yang belum dinilai.`
+      ? `Fixasi Tugas belum aktif: masih ada ${targetUngradedSubmittedCount} tugas terkumpul yang belum dinilai (${targetUngradedSubmittedRows
+          .slice(0, 3)
+          .map((r) => r.peserta.fullName)
+          .join(', ')}${targetUngradedSubmittedCount > 3 ? ', ...' : ''}).`
       : targetGradedCount === 0
       ? 'Fixasi Tugas belum aktif: belum ada tugas yang terkumpul & dinilai.'
       : '';
@@ -440,9 +458,21 @@ export function FasilitatorGrading({ induksiId }) {
               Fixasi Tugas
             </Button>
           ) : isGradingFixed ? (
-            <Badge tone="brand" icon={ShieldCheck}>
-              Tugas Terfixasi
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="brand" icon={ShieldCheck}>
+                Tugas Terfixasi
+              </Badge>
+              {!isGradingLockedByBA ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={RotateCcw}
+                  onClick={() => unfixateSessionData(targetIndId, currentUser?.id, 'grading')}
+                >
+                  Batalkan Fixasi
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>
@@ -455,16 +485,31 @@ export function FasilitatorGrading({ induksiId }) {
       ) : null}
 
       {isGradingFixed ? (
-        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex items-start gap-3">
-          <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="text-xs space-y-0.5">
-            <p className="font-extrabold text-sm">
-              Penilaian Tugas Terkunci — Sudah Difixasi ({formatDateTimeID(gradingFixEntry.gradingFixedAt)})
-            </p>
-            <p className="text-rose-800">
-              Seluruh nilai &amp; catatan tugas pada sesi ini bersifat final dan tidak dapat diedit kembali.
-            </p>
+        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-0.5">
+              <p className="font-extrabold text-sm">
+                Penilaian Tugas Terkunci — Sudah Difixasi ({formatDateTimeID(gradingFixEntry.gradingFixedAt)})
+              </p>
+              <p className="text-rose-800">
+                {isGradingLockedByBA
+                  ? 'Berita Acara sesi ini sudah diterbitkan sehingga penilaian terkunci permanen.'
+                  : 'Penilaian sedang dikunci. Klik "Batalkan Fixasi" jika perlu memperbarui nilai atau status revisi sebelum menerbitkan Berita Acara.'}
+              </p>
+            </div>
           </div>
+          {!isGradingLockedByBA ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={RotateCcw}
+              className="shrink-0"
+              onClick={() => unfixateSessionData(targetIndId, currentUser?.id, 'grading')}
+            >
+              Batalkan Fixasi
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, UserCheck, Save, CheckCheck, Lock, ShieldCheck } from 'lucide-react';
+import { MapPin, UserCheck, Save, CheckCheck, Lock, ShieldCheck, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { Card, CardHeader } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -8,7 +8,7 @@ import { Modal } from '../../components/ui/Modal.jsx';
 import { formatDateTimeID } from '../../utils/geo.js';
 
 export function FasilitatorAttendance({ induksiId }) {
-  const { data, currentUser, saveFacilitatorAttendanceBatch, fixateSessionData } = useApp();
+  const { data, currentUser, saveFacilitatorAttendanceBatch, fixateSessionData, unfixateSessionData } = useApp();
   const [fixConfirmOpen, setFixConfirmOpen] = useState(false);
   const activeSessions = useMemo(
     () => data.induksiList.filter((i) => i.status === 'open'),
@@ -167,25 +167,52 @@ export function FasilitatorAttendance({ induksiId }) {
             </Button>
           </div>
         ) : isLocked ? (
-          <Badge tone="brand" icon={ShieldCheck}>
-            Presensi Terfixasi
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Badge tone="brand" icon={ShieldCheck}>
+              Presensi Terfixasi
+            </Badge>
+            {isAttendanceFixed && !isLockedByBA ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={RotateCcw}
+                onClick={() => unfixateSessionData(selectedInduksiId, currentUser?.id, 'attendance')}
+              >
+                Batalkan Fixasi
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
       {isLocked ? (
-        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex items-start gap-3">
-          <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="text-xs space-y-0.5">
-            <p className="font-extrabold text-sm">
-              {isAttendanceFixed
-                ? `Presensi Terkunci — Sudah Difixasi (${formatDateTimeID(fixationEntry.attendanceFixedAt)})`
-                : 'Presensi Terkunci — Berita Acara Sudah Diterbitkan'}
-            </p>
-            <p className="text-rose-800">
-              Data presensi yang sudah difixasi bersifat final dan tidak dapat diedit kembali.
-            </p>
+        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/80 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-0.5">
+              <p className="font-extrabold text-sm">
+                {isAttendanceFixed
+                  ? `Presensi Terkunci — Sudah Difixasi (${formatDateTimeID(fixationEntry.attendanceFixedAt)})`
+                  : 'Presensi Terkunci — Berita Acara Sudah Diterbitkan'}
+              </p>
+              <p className="text-rose-800">
+                {isLockedByBA
+                  ? 'Berita Acara sesi ini sudah diterbitkan sehingga presensi terkunci permanen.'
+                  : 'Data presensi sedang dikunci. Klik "Batalkan Fixasi" jika perlu memperbaiki daftar hadir sebelum menerbitkan Berita Acara.'}
+              </p>
+            </div>
           </div>
+          {isAttendanceFixed && !isLockedByBA ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={RotateCcw}
+              className="shrink-0"
+              onClick={() => unfixateSessionData(selectedInduksiId, currentUser?.id, 'attendance')}
+            >
+              Batalkan Fixasi
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

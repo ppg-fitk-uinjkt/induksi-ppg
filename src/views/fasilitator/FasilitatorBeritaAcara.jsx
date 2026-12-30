@@ -561,23 +561,34 @@ export function FasilitatorBeritaAcara({ induksiId }) {
         a.induksiId === effectiveInduksiId &&
         (a.status === 'published' || a.status === 'closed')
     );
+    const activeAsgIds = new Set(sessionAssignments.map((a) => a.id));
     const myParticipantIds = new Set(
       data.plotting
         .filter((p) => p.induksiId === effectiveInduksiId && p.facilitatorId === currentUser?.id)
         .map((p) => p.participantId)
     );
     const mySubs = data.submissions.filter(
-      (s) => s.induksiId === effectiveInduksiId && myParticipantIds.has(s.participantId)
+      (s) =>
+        s.induksiId === effectiveInduksiId &&
+        activeAsgIds.has(s.assignmentId) &&
+        myParticipantIds.has(s.participantId)
     );
     const gradedCount = mySubs.filter((s) => s.status === 'graded').length;
-    const ungradedSubmittedCount = mySubs.filter((s) => s.status === 'submitted').length;
-    const revisionCount = mySubs.filter((s) => s.status === 'revision').length;
+    const ungradedSubmittedSubs = mySubs.filter((s) => s.status === 'submitted');
+    const ungradedSubmittedCount = ungradedSubmittedSubs.length;
+    const revisionSubs = mySubs.filter((s) => s.status === 'revision');
+    const revisionCount = revisionSubs.length;
     const hasAssignments = sessionAssignments.length > 0;
+    const formatSubNames = (list) =>
+      list
+        .slice(0, 3)
+        .map((s) => userMap.get(s.participantId)?.fullName || s.participantId)
+        .join(', ') + (list.length > 3 ? ', ...' : '');
     let blockReason = '';
     if (hasAssignments && revisionCount > 0) {
-      blockReason = `Masih ada ${revisionCount} tugas mahasiswa berstatus Perlu Revisi. Mahasiswa harus memperbaiki dan Dosen wajib menilai ulang sebelum membuat Berita Acara.`;
+      blockReason = `Masih ada ${revisionCount} tugas mahasiswa berstatus Perlu Revisi (${formatSubNames(revisionSubs)}). Mahasiswa harus memperbaiki dan Dosen wajib menilai ulang (atau Batalkan Fixasi Tugas untuk memperbarui) sebelum membuat Berita Acara.`;
     } else if (hasAssignments && ungradedSubmittedCount > 0) {
-      blockReason = `Masih ada ${ungradedSubmittedCount} tugas yang sudah dikumpulkan mahasiswa tetapi belum dinilai. Harap nilai seluruh tugas yang masuk sebelum generate Berita Acara.`;
+      blockReason = `Masih ada ${ungradedSubmittedCount} tugas yang sudah dikumpulkan mahasiswa tetapi belum dinilai (${formatSubNames(ungradedSubmittedSubs)}). Harap nilai seluruh tugas yang masuk sebelum generate Berita Acara.`;
     } else if (hasAssignments && gradedCount === 0) {
       blockReason =
         'Belum ada tugas yang dinilai sama sekali pada sesi ini. Nilai tugas mahasiswa terlebih dahulu sebelum membuat Berita Acara.';

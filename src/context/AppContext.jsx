@@ -627,6 +627,39 @@ export function AppProvider({ children }) {
     [data.fixations, pushToast, pushToGas]
   );
 
+  const unfixateSessionData = useCallback(
+    (induksiId, facilitatorId, kind) => {
+      if (!induksiId || !facilitatorId || (kind !== 'attendance' && kind !== 'grading')) return false;
+      const key = `${induksiId}::${facilitatorId}`;
+      const prevEntry = (data.fixations || {})[key] || {};
+      const nextEntry = { ...prevEntry };
+      if (kind === 'attendance') {
+        delete nextEntry.attendanceFixedAt;
+      } else {
+        delete nextEntry.gradingFixedAt;
+      }
+      const nextFixations = { ...(data.fixations || {}) };
+      if (!nextEntry.attendanceFixedAt && !nextEntry.gradingFixedAt) {
+        delete nextFixations[key];
+      } else {
+        nextFixations[key] = nextEntry;
+      }
+      setData((prev) => ({
+        ...prev,
+        fixations: nextFixations,
+      }));
+      pushToGas('settings.save', { key: 'fixations', value: nextFixations });
+      pushToast(
+        kind === 'attendance'
+          ? 'Fixasi Presensi dibatalkan. Daftar hadir kini dapat diperbarui kembali.'
+          : 'Fixasi Tugas dibatalkan. Penilaian tugas kini dapat diperbarui kembali.',
+        'info'
+      );
+      return true;
+    },
+    [data.fixations, pushToast, pushToGas]
+  );
+
   const updateSiteSettings = useCallback(
     (patch, toastMsg = 'Pengaturan tampilan & branding berhasil disimpan.') => {
       const nextSettings = {
@@ -2283,6 +2316,7 @@ export function AppProvider({ children }) {
     importParticipantsBatch,
     updateSiteSettings,
     fixateSessionData,
+    unfixateSessionData,
     setKetuaKelas,
     saveInduksi,
     updateInduksiPatch,
