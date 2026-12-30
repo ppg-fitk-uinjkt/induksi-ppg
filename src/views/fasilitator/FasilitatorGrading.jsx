@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { exportGradingXlsx, parseGradingXlsx } from '../../utils/excelHelper.js';
+import { formatScoreDisplay, getSystemScale } from '../../utils/gradingHelper.js';
 import { Card } from '../../components/ui/Card.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
@@ -277,7 +278,7 @@ export function FasilitatorGrading({ induksiId }) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const parsed = await parseGradingXlsx(file);
+      const parsed = await parseGradingXlsx(file, { assignments: data.assignments });
       if (parsed.length === 0) {
         pushToast('Tidak ada baris nilai valid di file Excel.', 'warning');
       } else {
@@ -290,6 +291,24 @@ export function FasilitatorGrading({ induksiId }) {
               (!p.induksiCode || r.induksi.code.toLowerCase() === p.induksiCode.toLowerCase())
           );
           if (matched) {
+            let itemScores;
+            let itemNotes;
+            if (Array.isArray(p.perItemEntries) && p.perItemEntries.length > 0) {
+              itemScores = {};
+              itemNotes = {};
+              const fields = matched.assignment?.fields || [];
+              const subFiles = matched.submission?.files || [];
+              p.perItemEntries.forEach((pe) => {
+                const f = fields[pe.index - 1];
+                let key = f ? `field_${f.id}` : `item_${pe.index}`;
+                if (f) {
+                  const fIdx = subFiles.findIndex((sf) => sf.fieldId === f.id);
+                  if (fIdx >= 0) key = `file_${fIdx}_${subFiles[fIdx].name}`;
+                }
+                if (pe.score !== null && !Number.isNaN(pe.score)) itemScores[key] = String(pe.score);
+                if (pe.note) itemNotes[key] = pe.note;
+              });
+            }
             entries.push({
               assignmentId: matched.assignment.id,
               induksiId: matched.induksi.id,
@@ -297,6 +316,8 @@ export function FasilitatorGrading({ induksiId }) {
               score: p.score,
               status: p.status,
               feedback: p.feedback,
+              itemScores,
+              itemNotes,
             });
           }
         });
@@ -785,7 +806,12 @@ export function FasilitatorGrading({ induksiId }) {
                         </Badge>
                       </td>
                       <td className="px-3.5 py-3 text-center font-extrabold tabular-nums text-slate-900">
-                        {sub?.score !== null && sub?.score !== undefined ? sub.score : '-'}
+                        {formatScoreDisplay(
+                          sub?.score,
+                          row.assignment,
+                          'dosen',
+                          row.status === 'not_submitted'
+                        )}
                       </td>
                       <td className="px-3.5 py-3 text-right">
                         {Boolean((data.fixations || {})[`${row.induksi.id}::${currentUser?.id}`]?.gradingFixedAt) ? (
@@ -1036,16 +1062,32 @@ export function FasilitatorGrading({ induksiId }) {
                                 </div>
                               ) : null}
                             </div>
-                            <input
-                              type="number"
-                              min={0}
-                              max={gradeRow.assignment.maxScore || 100}
-                              required={status !== 'revision'}
-                              placeholder="Nilai"
-                              value={itemScores[it.key] ?? ''}
-                              onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
-                              className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600 shrink-0"
-                            />
+                            {gradeRow.assignment?.gradingEvaluator === 'system' ? (
+                              <select
+                                required={status !== 'revision'}
+                                value={itemScores[it.key] ?? ''}
+                                onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
+                                className="w-44 h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-bold focus:border-brand-600 shrink-0"
+                              >
+                                <option value="">Pilih Nilai...</option>
+                                {getSystemScale(gradeRow.assignment).map((sc) => (
+                                  <option key={sc.id || sc.qualitative} value={String(sc.quantitative)}>
+                                    {sc.qualitative} ({sc.quantitative})
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                max={gradeRow.assignment.maxScore || 100}
+                                required={status !== 'revision'}
+                                placeholder="Nilai"
+                                value={itemScores[it.key] ?? ''}
+                                onChange={(e) => handleItemScoreChange(it.key, e.target.value)}
+                                className="w-28 h-9 px-3 rounded-lg border border-slate-200 text-sm font-bold tabular-nums focus:border-brand-600 shrink-0"
+                              />
+                            )}
                           </div>
                           {it.answerText ? (
                             <p className="text-xs text-slate-700 bg-slate-50 rounded-lg p-2.5 border border-slate-100 whitespace-pre-line">
@@ -1085,28 +1127,49 @@ export function FasilitatorGrading({ induksiId }) {
                     `Skor Nilai (Maks. ${gradeRow.assignment.maxScore || 100})`
                   )}
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={gradeRow.assignment.maxScore || 100}
-                  required={status !== 'revision'}
-                  readOnly={isPerItemConfig}
-                  disabled={isPerItemConfig}
-                  value={score}
-                  onChange={(e) => {
-                    if (!isPerItemConfig) {
+                {!isPerItemConfig && gradeRow.assignment?.gradingEvaluator === 'system' ? (
+                  <select
+                    required={status !== 'revision'}
+                    value={score}
+                    onChange={(e) => {
                       setScore(e.target.value);
                       if (e.target.value !== '') {
                         setStatus((prev) => (prev === 'revision' ? 'graded' : prev));
                       }
-                    }
-                  }}
-                  className={`w-full h-11 px-4 rounded-xl border text-base font-extrabold tabular-nums ${
-                    isPerItemConfig
-                      ? 'border-brand-200 bg-brand-50/60 text-brand-900 cursor-not-allowed'
-                      : 'border-slate-200 bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100'
-                  }`}
-                />
+                    }}
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-bold focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                  >
+                    <option value="">Pilih Nilai Sistem...</option>
+                    {getSystemScale(gradeRow.assignment).map((sc) => (
+                      <option key={sc.id || sc.qualitative} value={String(sc.quantitative)}>
+                        {sc.qualitative} ({sc.quantitative})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    max={gradeRow.assignment.maxScore || 100}
+                    required={status !== 'revision'}
+                    readOnly={isPerItemConfig}
+                    disabled={isPerItemConfig}
+                    value={score}
+                    onChange={(e) => {
+                      if (!isPerItemConfig) {
+                        setScore(e.target.value);
+                        if (e.target.value !== '') {
+                          setStatus((prev) => (prev === 'revision' ? 'graded' : prev));
+                        }
+                      }
+                    }}
+                    className={`w-full h-11 px-4 rounded-xl border text-base font-extrabold tabular-nums ${
+                      isPerItemConfig
+                        ? 'border-brand-200 bg-brand-50/60 text-brand-900 cursor-not-allowed'
+                        : 'border-slate-200 bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100'
+                    }`}
+                  />
+                )}
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-600 uppercase">

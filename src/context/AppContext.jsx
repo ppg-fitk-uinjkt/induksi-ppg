@@ -1397,6 +1397,11 @@ export function AppProvider({ children }) {
           fields_json: JSON.stringify({
             fields: saved.fields || [],
             gradingMode: saved.gradingMode || 'per_item',
+            gradingEvaluator: saved.gradingEvaluator || 'dosen',
+            systemScale: saved.systemScale || null,
+            autoSystemSubmitScore: saved.autoSystemSubmitScore !== false,
+            displayForDosen: saved.displayForDosen || 'qualitative',
+            displayForPeserta: saved.displayForPeserta || 'quantitative',
             rubricEnabled: saved.rubricEnabled !== false,
             rubric: saved.rubric || null,
           }),
@@ -1894,7 +1899,23 @@ export function AppProvider({ children }) {
         ...urlEntries.map((u, i) => `${sanitizedFiles.length + i + 1}. Link: ${u.url}`),
       ].join('\n');
 
-      const nextStatus = uploadErrors.length > 0 ? 'upload_failed' : 'submitted';
+      const targetAsg = data.assignments.find((a) => a.id === assignmentId);
+      const isAutoSystemGrade =
+        uploadErrors.length === 0 &&
+        targetAsg?.gradingEvaluator === 'system' &&
+        targetAsg?.autoSystemSubmitScore !== false;
+      const systemPassScore = (() => {
+        const sc = Array.isArray(targetAsg?.systemScale) ? targetAsg.systemScale : [];
+        if (sc.length === 0) return targetAsg?.maxScore ?? 100;
+        return Math.max(...sc.map((x) => Number(x.quantitative || 0)));
+      })();
+
+      const nextStatus =
+        uploadErrors.length > 0
+          ? 'upload_failed'
+          : isAutoSystemGrade
+          ? 'graded'
+          : 'submitted';
       const nextSub = {
         id: existing?.id || `sub-${assignmentId}-${participantId}`,
         assignmentId,
@@ -1907,10 +1928,12 @@ export function AppProvider({ children }) {
         linkAccessStatus,
         revisionDueAt: '',
         status: nextStatus,
-        score: existing?.score ?? null,
-        feedback: existing?.feedback || '',
-        gradedBy: existing?.gradedBy || null,
-        gradedAt: existing?.gradedAt || null,
+        score: isAutoSystemGrade ? systemPassScore : existing?.score ?? null,
+        feedback: isAutoSystemGrade
+          ? existing?.feedback || 'Dinilai otomatis oleh sistem (Sudah Mengumpulkan)'
+          : existing?.feedback || '',
+        gradedBy: isAutoSystemGrade ? 'system' : existing?.gradedBy || null,
+        gradedAt: isAutoSystemGrade ? nowWibIso() : existing?.gradedAt || null,
         gradingHistory: existing?.gradingHistory || [],
         editCount: nextEditCount,
         submittedAt: nowWibIso(),
@@ -1957,7 +1980,7 @@ export function AppProvider({ children }) {
       pushToast('Tugas berhasil dikumpulkan (WIB) & masuk ke folder Google Drive Anda.', 'success');
       return { ok: true, submission: nextSub };
     },
-    [data.submissions, data.users, data.induksiList, data.plotting, isReadOnlyInspect, pushToast, toSubmissionRecord]
+    [data.submissions, data.users, data.induksiList, data.plotting, data.assignments, isReadOnlyInspect, pushToast, toSubmissionRecord]
   );
 
   const gradeSubmission = useCallback(
@@ -2118,7 +2141,11 @@ export function AppProvider({ children }) {
         if (idx >= 0) {
           const existing = nextSubs[idx];
           const prevHist = Array.isArray(existing.gradingHistory) ? existing.gradingHistory : [];
-          const nextAnswers = { ...(existing.answers || {}) };
+          const nextAnswers = {
+            ...(existing.answers || {}),
+            ...(entry.itemScores ? { _itemScores: entry.itemScores } : {}),
+            ...(entry.itemNotes ? { _itemNotes: entry.itemNotes } : {}),
+          };
           if (cleanRevDue) nextAnswers._revisionDueAt = cleanRevDue;
           else delete nextAnswers._revisionDueAt;
           const updated = {
@@ -2144,7 +2171,11 @@ export function AppProvider({ children }) {
           nextSubs[idx] = updated;
           changedSubs.push(updated);
         } else {
-          const newAnswers = cleanRevDue ? { _revisionDueAt: cleanRevDue } : {};
+          const newAnswers = {
+            ...(entry.itemScores ? { _itemScores: entry.itemScores } : {}),
+            ...(entry.itemNotes ? { _itemNotes: entry.itemNotes } : {}),
+            ...(cleanRevDue ? { _revisionDueAt: cleanRevDue } : {}),
+          };
           const created = {
             id: `sub-${entry.assignmentId}-${entry.participantId}-${Date.now()}-${Math.random()
               .toString(36)

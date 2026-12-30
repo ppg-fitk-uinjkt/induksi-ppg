@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { DEFAULT_SYSTEM_SCALE, resolveQuantitativeFromInput } from './gradingHelper.js';
 
 const FACILITATOR_HEADERS = [
   'Nomor Akun',
@@ -809,20 +810,85 @@ const GRADING_HEADERS = [
 ];
 
 export function exportGradingXlsx(rows = [], fileLabel = 'Penilaian_Fasilitator') {
-  const sheetRows = rows.map((r) => ({
-    'Nomor Akun': r.peserta?.accountNo || '',
-    NIM: r.peserta?.nim || r.peserta?.accountNo || '',
-    'Nama Lengkap': r.peserta?.fullName || '',
-    'Bidang Studi': r.peserta?.prodi || '-',
-    'Kode Induksi': r.induksi?.code || '',
-    'Kode Tugas': r.assignment?.code || '',
-    'Judul Tugas': r.assignment?.title || '',
-    Nilai: r.submission?.score ?? '',
-    'Status (graded/revision)': r.submission?.status === 'revision' ? 'revision' : 'graded',
-    'Catatan Fasilitator': r.submission?.feedback || '',
-  }));
+  const sampleAsg = rows.find((r) => r.assignment)?.assignment || null;
+  const isPerItem = (sampleAsg?.gradingMode || 'per_item') === 'per_item';
+  const fields = isPerItem && Array.isArray(sampleAsg?.fields) ? sampleAsg.fields : [];
+  const isSystem = sampleAsg?.gradingEvaluator === 'system';
+  const scale =
+    Array.isArray(sampleAsg?.systemScale) && sampleAsg.systemScale.length > 0
+      ? sampleAsg.systemScale
+      : DEFAULT_SYSTEM_SCALE;
 
-  const ws = XLSX.utils.json_to_sheet(sheetRows, { header: GRADING_HEADERS });
+  const baseHeaders = [
+    'Nomor Akun',
+    'NIM',
+    'Nama Lengkap',
+    'Bidang Studi',
+    'Kode Induksi',
+    'Kode Tugas',
+    'Judul Tugas',
+  ];
+
+  const dynamicHeaders = [];
+  if (isPerItem && fields.length > 0) {
+    fields.forEach((f, idx) => {
+      const shortLabel = String(f.label || `Nomor ${idx + 1}`).slice(0, 45);
+      dynamicHeaders.push(`${idx + 1}. ${shortLabel} (Nilai)`);
+      dynamicHeaders.push(`${idx + 1}. ${shortLabel} (Catatan)`);
+    });
+  }
+
+  const tailHeaders = [
+    isPerItem && fields.length > 0 ? 'Nilai Akhir (Rata-Rata)' : 'Nilai Akhir',
+    'Status (graded/revision)',
+    'Catatan Umum',
+  ];
+  const allHeaders = [...baseHeaders, ...dynamicHeaders, ...tailHeaders];
+
+  const sheetRows = rows.map((r) => {
+    const sub = r.submission;
+    const itemScores = sub?.answers?._itemScores || {};
+    const itemNotes = sub?.answers?._itemNotes || {};
+    const rowObj = {
+      'Nomor Akun': r.peserta?.accountNo || '',
+      NIM: r.peserta?.nim || r.peserta?.accountNo || '',
+      'Nama Lengkap': r.peserta?.fullName || '',
+      'Bidang Studi': r.peserta?.prodi || '-',
+      'Kode Induksi': r.induksi?.code || '',
+      'Kode Tugas': r.assignment?.code || '',
+      'Judul Tugas': r.assignment?.title || '',
+    };
+
+    if (isPerItem && fields.length > 0) {
+      fields.forEach((f, idx) => {
+        const shortLabel = String(f.label || `Nomor ${idx + 1}`).slice(0, 45);
+        // Cari nilai/catatan dari fieldId atau file yang terikat ke fieldId
+        let matchedScore = itemScores[`field_${f.id}`];
+        let matchedNote = itemNotes[`field_${f.id}`];
+        if (matchedScore === undefined && Array.isArray(sub?.files)) {
+          const fIdx = sub.files.findIndex((sf) => sf.fieldId === f.id);
+          if (fIdx >= 0) {
+            const k = `file_${fIdx}_${sub.files[fIdx].name}`;
+            matchedScore = itemScores[k];
+            matchedNote = itemNotes[k];
+          }
+        }
+        rowObj[`${idx + 1}. ${shortLabel} (Nilai)`] = matchedScore ?? '';
+        rowObj[`${idx + 1}. ${shortLabel} (Catatan)`] = matchedNote ?? '';
+      });
+    }
+
+    const finalColName =
+      isPerItem && fields.length > 0 ? 'Nilai Akhir (Rata-Rata)' : 'Nilai Akhir';
+    rowObj[finalColName] = sub?.score ?? '';
+    rowObj['Status (graded/revision)'] =
+      sub?.status === 'revision' ? 'revision' : 'graded';
+    rowObj['Catatan Umum'] = sub?.feedback || '';
+    return rowObj;
+  });
+
+  const ws = XLSX.utils.json_to_sheet(sheetRows, { header: allHeaders });
+
   // Format kolom Nomor Akun & NIM sebagai Teks
   [0, 1].forEach((colIdx) => {
     for (let r = 1; r <= sheetRows.length + 20; r++) {
@@ -833,24 +899,63 @@ export function exportGradingXlsx(rows = [], fileLabel = 'Penilaian_Fasilitator'
       }
     }
   });
-  ws['!cols'] = [
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 28 },
-    { wch: 24 },
-    { wch: 14 },
-    { wch: 12 },
-    { wch: 28 },
-    { wch: 10 },
-    { wch: 22 },
-    { wch: 36 },
-  ];
+
+  // Pasang rumus Excel rata-rata otomatis pada kolom "Nilai Akhir (Rata-Rata)"
+  if (isPerItem && fields.length > 0) {
+    const finalColIdx = allHeaders.indexOf('Nilai Akhir (Rata-Rata)');
+    const scoreColLetters = fields.map((_, idx) =>
+      XLSX.utils.encode_col(baseHeaders.length + idx * 2)
+    );
+    for (let r = 1; r <= sheetRows.length; r++) {
+      const excelRow = r + 1;
+      const cellRefs = scoreColLetters.map((col) => `${col}${excelRow}`).join(',');
+      const targetAddr = XLSX.utils.encode_cell({ r, c: finalColIdx });
+      const existingVal = sheetRows[r - 1]['Nilai Akhir (Rata-Rata)'];
+      ws[targetAddr] = {
+        t: 'n',
+        f: `IFERROR(ROUND(AVERAGE(${cellRefs}),1),"")`,
+        ...(existingVal !== '' && existingVal !== null && existingVal !== undefined
+          ? { v: Number(existingVal) }
+          : {}),
+      };
+    }
+  }
+
+  ws['!cols'] = allHeaders.map((h) => {
+    if (h === 'Nomor Akun' || h === 'NIM') return { wch: 16 };
+    if (h === 'Nama Lengkap' || h === 'Judul Tugas') return { wch: 28 };
+    if (h.endsWith('(Nilai)')) return { wch: 24 };
+    if (h.endsWith('(Catatan)') || h === 'Catatan Umum') return { wch: 30 };
+    if (h.startsWith('Nilai Akhir')) return { wch: 22 };
+    return { wch: 20 };
+  });
+
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Penilaian_Tugas');
+
+  // Sheet 2: Referensi_Penilaian (Trigger dropdown status, skala kualitatif-kuantitatif & rubrik)
+  const refRows = [];
+  const statuses = ['graded', 'revision'];
+  const maxRef = Math.max(statuses.length, isSystem ? scale.length : 0, 1);
+  for (let i = 0; i < maxRef; i++) {
+    refRows.push({
+      'Status Penilaian (Trigger)': statuses[i] || '',
+      ...(isSystem
+        ? {
+            'Nilai Kualitatif (Trigger)': scale[i]?.qualitative || '',
+            'Nilai Kuantitatif': scale[i]?.quantitative ?? '',
+          }
+        : {}),
+    });
+  }
+  const wsRef = XLSX.utils.json_to_sheet(refRows);
+  wsRef['!cols'] = [{ wch: 26 }, { wch: 28 }, { wch: 18 }];
+  XLSX.utils.book_append_sheet(wb, wsRef, 'Referensi_Penilaian');
+
   XLSX.writeFile(wb, `${fileLabel}.xlsx`);
 }
 
-export async function parseGradingXlsx(file) {
+export async function parseGradingXlsx(file, { assignments = [] } = {}) {
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array' });
   const firstSheet = wb.Sheets[wb.SheetNames[0]];
@@ -873,20 +978,71 @@ export async function parseGradingXlsx(file) {
       const accountNo = getVal('Nomor Akun', 'No Akun', 'accountNo', 'account_no').toUpperCase();
       const assignmentCode = getVal('Kode Tugas', 'assignmentCode', 'code');
       const induksiCode = getVal('Kode Induksi', 'induksiCode');
-      const scoreRaw = getVal('Nilai', 'Skor', 'score');
-      const statusRaw = getVal('Status (graded/revision)', 'Status', 'status').toLowerCase();
-      const feedback = getVal('Catatan Fasilitator', 'Catatan', 'feedback');
+      const matchedAsg = assignments.find(
+        (a) => !assignmentCode || a.code?.toLowerCase() === assignmentCode.toLowerCase()
+      );
+      const scale =
+        Array.isArray(matchedAsg?.systemScale) && matchedAsg.systemScale.length > 0
+          ? matchedAsg.systemScale
+          : DEFAULT_SYSTEM_SCALE;
+
+      // Baca kolom per nomor jika ada: "1. ... (Nilai)" & "1. ... (Catatan)"
+      const perItemEntries = [];
+      Object.keys(row).forEach((colKey) => {
+        const m = colKey.trim().match(/^(\d+)\.\s*(.+?)\s*\(Nilai\)$/i);
+        if (!m) return;
+        const idxNum = Number(m[1]);
+        const prefix = `${m[1]}. ${m[2]}`;
+        const rawScore = String(row[colKey] ?? '').trim();
+        const parsedScore = resolveQuantitativeFromInput(rawScore, scale);
+        const noteKey = Object.keys(row).find(
+          (k) => k.trim().toLowerCase() === `${prefix} (catatan)`.toLowerCase()
+        );
+        const noteVal = noteKey ? String(row[noteKey] ?? '').trim() : '';
+        if (parsedScore !== null || noteVal !== '') {
+          perItemEntries.push({
+            index: idxNum,
+            label: m[2].trim(),
+            score: parsedScore,
+            note: noteVal,
+          });
+        }
+      });
+
+      const scoreRaw = getVal('Nilai Akhir (Rata-Rata)', 'Nilai Akhir', 'Nilai', 'Skor', 'score');
+      let finalScore = resolveQuantitativeFromInput(scoreRaw, scale);
+      const validItemScores = perItemEntries
+        .map((it) => it.score)
+        .filter((v) => v !== null && !Number.isNaN(v));
+      if (validItemScores.length > 0) {
+        finalScore =
+          Math.round(
+            (validItemScores.reduce((a, b) => a + b, 0) / validItemScores.length) * 10
+          ) / 10;
+      }
+
+      const statusRaw = getVal('Status (graded/revision)', 'Status Penilaian', 'Status', 'status').toLowerCase();
+      const status =
+        statusRaw === 'revision' && (finalScore === null || Number.isNaN(finalScore))
+          ? 'revision'
+          : 'graded';
+      const feedback = getVal('Catatan Umum', 'Catatan Fasilitator', 'Catatan', 'feedback');
 
       return {
         accountNo,
         assignmentCode,
         induksiCode,
-        score: scoreRaw === '' ? null : Number(scoreRaw),
-        status: statusRaw === 'revision' ? 'revision' : 'graded',
+        score: finalScore,
+        perItemEntries,
+        status,
         feedback,
       };
     })
-    .filter((r) => r.accountNo && r.score !== null && !Number.isNaN(r.score));
+    .filter(
+      (r) =>
+        r.accountNo &&
+        (r.status === 'revision' || (r.score !== null && !Number.isNaN(r.score)))
+    );
 }
 
 export function exportAdminTaskMonitoringXlsx(items = [], fileLabel = 'Monitoring_Tugas_Admin') {

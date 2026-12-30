@@ -23,6 +23,7 @@ import { Modal } from '../../components/ui/Modal.jsx';
 import { EmptyState } from '../../components/ui/EmptyState.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
 import { formatDateTimeID, getCountdownWib, formatFileSize } from '../../utils/geo.js';
+import { formatScoreDisplay } from '../../utils/gradingHelper.js';
 
 function msToWibIso(ms) {
   return `${new Date(ms + 7 * 3600000).toISOString().slice(0, 19)}+07:00`;
@@ -410,7 +411,9 @@ export function PesertaAssignments({ induksiId }) {
                         }
                       >
                         {sub.status === 'graded'
-                          ? `Nilai: ${sub.score}/${asg.maxScore}`
+                          ? `Nilai: ${formatScoreDisplay(sub.score, asg, 'peserta', false)}${
+                              asg.gradingEvaluator !== 'system' ? `/${asg.maxScore}` : ''
+                            }`
                           : sub.status === 'upload_failed'
                           ? 'Gagal Upload (Kirim Ulang)'
                           : sub.status === 'revision'

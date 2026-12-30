@@ -1623,6 +1623,11 @@ function pullAllDatabase_() {
       status: r.status || 'published',
       fields: isArray ? parsedFields : (parsedFields.fields || []),
       gradingMode: isArray ? 'per_item' : (parsedFields.gradingMode || 'per_item'),
+      gradingEvaluator: isArray ? 'dosen' : (parsedFields.gradingEvaluator || 'dosen'),
+      systemScale: isArray ? null : (parsedFields.systemScale || null),
+      autoSystemSubmitScore: isArray ? true : (parsedFields.autoSystemSubmitScore !== false),
+      displayForDosen: isArray ? 'quantitative' : (parsedFields.displayForDosen || 'qualitative'),
+      displayForPeserta: isArray ? 'quantitative' : (parsedFields.displayForPeserta || 'quantitative'),
       rubricEnabled: isArray ? true : (parsedFields.rubricEnabled !== false),
       rubric: isArray ? null : (parsedFields.rubric || null),
     };

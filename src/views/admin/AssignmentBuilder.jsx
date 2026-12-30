@@ -16,6 +16,7 @@ import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Modal } from '../../components/ui/Modal.jsx';
 import { DynamicFormRenderer } from '../../components/ui/DynamicFormRenderer.jsx';
+import { DEFAULT_SYSTEM_SCALE } from '../../utils/gradingHelper.js';
 import { toDatetimeLocal } from '../../utils/geo.js';
 
 const inputCls =
@@ -131,6 +132,11 @@ export function AssignmentBuilder() {
           maxEdits: 1,
           allowRevision: true,
           gradingMode: 'per_item',
+          gradingEvaluator: 'dosen',
+          systemScale: JSON.parse(JSON.stringify(DEFAULT_SYSTEM_SCALE)),
+          autoSystemSubmitScore: true,
+          displayForDosen: 'qualitative',
+          displayForPeserta: 'quantitative',
           rubricEnabled: true,
           rubric: JSON.parse(JSON.stringify(DEFAULT_RUBRIC)),
           status: 'published',
@@ -463,23 +469,180 @@ export function AssignmentBuilder() {
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-500 uppercase">
-                  Sistem Penilaian Fasilitator
-                </label>
-                <select
-                  value={draft.gradingMode || 'per_item'}
-                  onChange={(e) => setDraft({ ...draft, gradingMode: e.target.value })}
-                  className={inputCls}
-                >
-                  <option value="per_item">
-                    Penilaian per masing-masing file/tugas yang dikumpulkan (Nilai Akhir = Rata-rata)
-                  </option>
-                  <option value="overall">
-                    Penilaian keseluruhan (1 nilai akhir untuk seluruh pengumpulan)
-                  </option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Sistem Penilaian
+                  </label>
+                  <select
+                    value={draft.gradingMode || 'per_item'}
+                    onChange={(e) => setDraft({ ...draft, gradingMode: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="per_item">
+                      Per Nomor / Item (Nilai Akhir = Rata-rata)
+                    </option>
+                    <option value="overall">
+                      Keseluruhan (1 Nilai Akhir &amp; Catatan)
+                    </option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase">
+                    Penilai (Metode Penilaian)
+                  </label>
+                  <select
+                    value={draft.gradingEvaluator || 'dosen'}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        gradingEvaluator: e.target.value,
+                        systemScale: draft.systemScale || JSON.parse(JSON.stringify(DEFAULT_SYSTEM_SCALE)),
+                        displayForDosen: draft.displayForDosen || 'qualitative',
+                        displayForPeserta: draft.displayForPeserta || 'quantitative',
+                        autoSystemSubmitScore: draft.autoSystemSubmitScore !== false,
+                      })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="dosen">1. Nilai oleh Dosen (Manual / Rubrik / Excel)</option>
+                    <option value="system">2. Nilai oleh Sistem (Kualitatif ↔ Kuantitatif)</option>
+                  </select>
+                </div>
               </div>
+
+              {draft.gradingEvaluator === 'system' ? (
+                <div className="p-4 rounded-2xl bg-brand-50/60 border border-brand-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold text-brand-950">
+                        Konfigurasi Nilai oleh Sistem (Kualitatif ↔ Kuantitatif)
+                      </p>
+                      <p className="text-[11px] text-brand-800">
+                        Digunakan untuk tampilan di Dosen &amp; Mahasiswa serta dropdown pada template Excel.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Plus}
+                      onClick={() => {
+                        const cur = Array.isArray(draft.systemScale)
+                          ? draft.systemScale
+                          : [...DEFAULT_SYSTEM_SCALE];
+                        setDraft({
+                          ...draft,
+                          systemScale: [
+                            ...cur,
+                            { id: `sc-${Date.now()}`, qualitative: 'Baru', quantitative: 50 },
+                          ],
+                        });
+                      }}
+                    >
+                      Tambah Skala
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {(Array.isArray(draft.systemScale) && draft.systemScale.length > 0
+                      ? draft.systemScale
+                      : DEFAULT_SYSTEM_SCALE
+                    ).map((sc, sIdx) => (
+                      <div key={sc.id || sIdx} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          placeholder="Kualitatif (mis. Sesuai)"
+                          value={sc.qualitative}
+                          onChange={(e) => {
+                            const cur = Array.isArray(draft.systemScale)
+                              ? [...draft.systemScale]
+                              : JSON.parse(JSON.stringify(DEFAULT_SYSTEM_SCALE));
+                            cur[sIdx] = { ...cur[sIdx], qualitative: e.target.value };
+                            setDraft({ ...draft, systemScale: cur });
+                          }}
+                          className="col-span-6 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                        />
+                        <input
+                          type="number"
+                          placeholder="Kuantitatif (0-100)"
+                          value={sc.quantitative}
+                          onChange={(e) => {
+                            const cur = Array.isArray(draft.systemScale)
+                              ? [...draft.systemScale]
+                              : JSON.parse(JSON.stringify(DEFAULT_SYSTEM_SCALE));
+                            cur[sIdx] = {
+                              ...cur[sIdx],
+                              quantitative: e.target.value === '' ? 0 : Number(e.target.value),
+                            };
+                            setDraft({ ...draft, systemScale: cur });
+                          }}
+                          className="col-span-4 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cur = Array.isArray(draft.systemScale)
+                              ? draft.systemScale
+                              : DEFAULT_SYSTEM_SCALE;
+                            if (cur.length <= 1) return;
+                            setDraft({
+                              ...draft,
+                              systemScale: cur.filter((_, i) => i !== sIdx),
+                            });
+                          }}
+                          className="col-span-2 h-9 rounded-xl border border-slate-200 bg-white text-rose-500 hover:bg-rose-50 flex items-center justify-center"
+                          title="Hapus baris skala"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Nilai yang Muncul di Laman Dosen
+                      </label>
+                      <select
+                        value={draft.displayForDosen || 'qualitative'}
+                        onChange={(e) => setDraft({ ...draft, displayForDosen: e.target.value })}
+                        className={inputCls}
+                      >
+                        <option value="qualitative">Kualitatif (mis. Sesuai / Tidak Sesuai)</option>
+                        <option value="quantitative">Kuantitatif (mis. 100 / 0)</option>
+                        <option value="both">Keduanya (mis. Sesuai (100))</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Nilai yang Muncul di Laman Mahasiswa
+                      </label>
+                      <select
+                        value={draft.displayForPeserta || 'quantitative'}
+                        onChange={(e) => setDraft({ ...draft, displayForPeserta: e.target.value })}
+                        className={inputCls}
+                      >
+                        <option value="quantitative">Kuantitatif (mis. 100 / 0)</option>
+                        <option value="qualitative">Kualitatif (mis. Sesuai / Tidak Sesuai)</option>
+                        <option value="both">Keduanya (mis. Sesuai (100))</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={draft.autoSystemSubmitScore !== false}
+                      onChange={(e) =>
+                        setDraft({ ...draft, autoSystemSubmitScore: e.target.checked })
+                      }
+                      className="accent-brand-600 w-4 h-4 rounded"
+                    />
+                    Otomatis nilai oleh sistem: Mengumpulkan = skor tertinggi (100), Tidak Mengumpulkan = 0
+                  </label>
+                </div>
+              ) : null}
             </Card>
 
             <div className="space-y-3">
