@@ -263,24 +263,78 @@ export function FasilitatorBeritaAcara({ induksiId }) {
       };
     });
 
-    const rekapAssignments = sessionAssignments.map((a) => ({
-      id: a.id,
-      title: a.title,
-    }));
+    const skSched = (data.studiKasusSchedules || []).find(
+      (sc) => sc.induksiId === effectiveInduksiId && sc.facilitatorId === fasUser?.id
+    );
+    const activatedPakets =
+      Array.isArray(skSched?.activatedPaketIds) && skSched.activatedPaketIds.length > 0
+        ? skSched.activatedPaketIds
+        : skSched?.paketId
+        ? [skSched.paketId]
+        : [];
+    const skBank = data.studiKasusBank || [];
+
+    const rekapAssignments = [];
+    sessionAssignments.forEach((a) => {
+      const hasSk = (a.fields || []).some((f) => f.type === 'studi_kasus');
+      if (hasSk && activatedPakets.length > 0) {
+        activatedPakets.forEach((pktId) => {
+          const pkt = skBank.find((b) => b.id === pktId);
+          rekapAssignments.push({
+            id: `${a.id}__pkt__${pktId}`,
+            baseAssignmentId: a.id,
+            paketId: pktId,
+            assignmentObj: a,
+            title: `${a.code} (${pkt?.code || pktId})`,
+          });
+        });
+      } else {
+        rekapAssignments.push({
+          id: a.id,
+          baseAssignmentId: a.id,
+          paketId: null,
+          assignmentObj: a,
+          title: a.title,
+        });
+      }
+    });
 
     const rekapRows = plots.map((p) => {
       const peserta = userMap.get(p.participantId);
       const byAssignment = {};
       const scores = [];
-      sessionAssignments.forEach((asg) => {
+      rekapAssignments.forEach((col) => {
+        const asg = col.assignmentObj;
         const sub = subs.find(
-          (s) => s.participantId === p.participantId && s.assignmentId === asg.id
+          (s) => s.participantId === p.participantId && s.assignmentId === col.baseAssignmentId
         );
-        if (sub && sub.score !== null && sub.score !== undefined) {
-          scores.push(Number(sub.score));
+        const isSysAuto =
+          asg?.gradingEvaluator === 'system' && asg?.autoSystemSubmitScore !== false;
+
+        let cellScore = '-';
+        if (col.paketId) {
+          const pScores = sub?.answers?._paketScores || {};
+          const pAns = sub?.answers?._paketAnswers?.[col.paketId];
+          if (pScores[col.paketId] !== undefined) {
+            cellScore = Number(pScores[col.paketId]);
+            scores.push(cellScore);
+          } else if (isSysAuto) {
+            cellScore = pAns ? Number(asg?.maxScore ?? 100) : 0;
+            scores.push(cellScore);
+          } else if (activatedPakets.length === 1 && sub?.score !== null && sub?.score !== undefined) {
+            cellScore = Number(sub.score);
+            scores.push(cellScore);
+          }
+        } else if (sub && sub.score !== null && sub.score !== undefined) {
+          cellScore = Number(sub.score);
+          scores.push(cellScore);
+        } else if (isSysAuto) {
+          cellScore = 0;
+          scores.push(0);
         }
-        byAssignment[asg.id] = {
-          score: sub?.score ?? '-',
+
+        byAssignment[col.id] = {
+          score: cellScore,
           feedback:
             sub?.feedback ||
             (sub?.submittedAt ? 'Terkumpul' : 'Belum Mengumpulkan'),

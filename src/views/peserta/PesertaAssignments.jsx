@@ -107,10 +107,13 @@ export function PesertaAssignments({ induksiId }) {
     return expanded;
   };
 
-  const getSkStartedAt = (asgId) => {
+  const getSkStartedAt = (asgId, paketId = '') => {
     if (!asgId || !currentUser?.id) return null;
     try {
-      const raw = localStorage.getItem(`sk_started_at_${asgId}_${currentUser.id}`);
+      const key = paketId
+        ? `sk_started_at_${asgId}_${paketId}_${currentUser.id}`
+        : `sk_started_at_${asgId}_${currentUser.id}`;
+      const raw = localStorage.getItem(key);
       const num = raw ? Number(raw) : NaN;
       return Number.isFinite(num) && num > 0 ? num : null;
     } catch {
@@ -128,8 +131,12 @@ export function PesertaAssignments({ induksiId }) {
       return;
     }
     const nowMs = Date.now();
+    const pktId = activeSkCtx?.paket?.id || '';
     try {
-      localStorage.setItem(`sk_started_at_${asgId}_${currentUser.id}`, String(nowMs));
+      const key = pktId
+        ? `sk_started_at_${asgId}_${pktId}_${currentUser.id}`
+        : `sk_started_at_${asgId}_${currentUser.id}`;
+      localStorage.setItem(key, String(nowMs));
     } catch {
       // ignore storage error
     }
@@ -185,7 +192,7 @@ export function PesertaAssignments({ induksiId }) {
 
     if (!skCtx) return plotDueIso || asg.dueAt;
     const durationMin = skCtx.schedule?.durationMinutes ?? 30;
-    const startedAt = getSkStartedAt(asg.id);
+    const startedAt = getSkStartedAt(asg.id, skCtx.paket?.id || '');
     if (startedAt) {
       const skEndMs = startedAt + durationMin * 60000;
       if (plotDueIso) {
@@ -209,7 +216,18 @@ export function PesertaAssignments({ induksiId }) {
       );
       return;
     }
-    setValues(existing?.answers ? JSON.parse(JSON.stringify(existing.answers)) : {});
+    const activePktId = skCtx?.paket?.id || '';
+    const pktAnswers =
+      activePktId && existing?.answers?._paketAnswers?.[activePktId]
+        ? existing.answers._paketAnswers[activePktId]
+        : null;
+    const initialVals = existing?.answers ? JSON.parse(JSON.stringify(existing.answers)) : {};
+    if (skCtx && activePktId) {
+      ['sk_masalah', 'sk_upaya', 'sk_hasil', 'sk_refleksi'].forEach((k) => {
+        initialVals[k] = pktAnswers ? pktAnswers[k] || '' : '';
+      });
+    }
+    setValues(initialVals);
     setFiles(existing?.files ? JSON.parse(JSON.stringify(existing.files)) : []);
     setActiveAsg(asg);
   };
@@ -222,15 +240,23 @@ export function PesertaAssignments({ induksiId }) {
   const activeSkCtx = getStudiKasusContext(activeAsg);
   const activeIsSkReady = !activeSkCtx || Boolean(activeSkCtx.schedule && activeSkCtx.paket);
   const activeSkDuration = activeSkCtx?.schedule?.durationMinutes ?? 30;
-  const activeSkStartedAt = activeSkCtx ? getSkStartedAt(activeAsg?.id) : null;
+  const activeSkStartedAt = activeSkCtx
+    ? getSkStartedAt(activeAsg?.id, activeSkCtx.paket?.id || '')
+    : null;
   const activeNeedsStart = Boolean(activeSkCtx && !activeSkStartedAt);
   const activeEffectiveDue = getEffectiveDueForAssignment(activeAsg, activeSkCtx);
   const activeCountdown = activeAsg ? getCountdownWib(activeEffectiveDue) : { expired: false };
   const activeIsClosed = Boolean(
     activeAsg && (activeAsg.status === 'closed' || activeCountdown.expired)
   );
-  // Aturan: Peserta tidak bisa edit jika sudah dinilai ('graded'), kecuali dikembalikan ('revision')
-  const activeIsGradedLocked = activeSub?.status === 'graded';
+  const activeHasSubmittedCurrentPaket = Boolean(
+    activeSkCtx?.paket?.id &&
+      activeSub?.answers?._paketAnswers?.[activeSkCtx.paket.id]
+  );
+  // Aturan: Peserta tidak bisa edit jika sudah dinilai ('graded'), kecuali dikembalikan ('revision') atau ada paket Studi Kasus baru yang belum dikerjakan
+  const activeIsGradedLocked =
+    activeSub?.status === 'graded' &&
+    (!activeSkCtx?.paket?.id || activeHasSubmittedCurrentPaket);
   const activeMaxEdits = activeAsg?.maxEdits ?? 1;
   const activeEditCount = activeSub?.editCount ?? 0;
   const activeEditExhausted = Boolean(
@@ -239,7 +265,8 @@ export function PesertaAssignments({ induksiId }) {
       activeMaxEdits >= 0 &&
       activeEditCount >= activeMaxEdits &&
       activeSub.status !== 'revision' &&
-      activeSub.status !== 'upload_failed'
+      activeSub.status !== 'upload_failed' &&
+      (!activeSkCtx?.paket?.id || activeHasSubmittedCurrentPaket)
   );
   const isReadOnlyModal =
     activeIsClosed || activeIsGradedLocked || activeEditExhausted || !activeIsSkReady;
@@ -350,11 +377,15 @@ export function PesertaAssignments({ induksiId }) {
           const skCtx = getStudiKasusContext(asg);
           const isSkReady = !skCtx || Boolean(skCtx.schedule && skCtx.paket);
           const skDuration = skCtx?.schedule?.durationMinutes ?? 30;
-          const skStartedAt = skCtx ? getSkStartedAt(asg.id) : null;
+          const skStartedAt = skCtx ? getSkStartedAt(asg.id, skCtx.paket?.id || '') : null;
           const effectiveDue = getEffectiveDueForAssignment(asg, skCtx);
           const countdown = getCountdownWib(effectiveDue);
           const isClosed = asg.status === 'closed' || countdown.expired;
-          const isGradedLocked = sub?.status === 'graded';
+          const hasSubmittedCurrentPaket = Boolean(
+            skCtx?.paket?.id && sub?.answers?._paketAnswers?.[skCtx.paket.id]
+          );
+          const isGradedLocked =
+            sub?.status === 'graded' && (!skCtx?.paket?.id || hasSubmittedCurrentPaket);
           const maxEdits = asg.maxEdits ?? 1;
           const editsUsed = sub?.editCount ?? 0;
           const editExhausted =
@@ -362,7 +393,8 @@ export function PesertaAssignments({ induksiId }) {
             maxEdits >= 0 &&
             editsUsed >= maxEdits &&
             sub?.status !== 'revision' &&
-            sub?.status !== 'upload_failed';
+            sub?.status !== 'upload_failed' &&
+            (!skCtx?.paket?.id || hasSubmittedCurrentPaket);
 
           return (
             <Card key={asg.id} className="flex flex-col justify-between gap-4">

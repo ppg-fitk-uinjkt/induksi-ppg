@@ -135,6 +135,22 @@ export function FasilitatorStudiKasusSetup({ induksiId, onSaved } = {}) {
                     </option>
                   ))}
                 </select>
+                {Array.isArray(existingSchedule?.activatedPaketIds) &&
+                existingSchedule.activatedPaketIds.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Paket aktif di penilaian &amp; BA ({existingSchedule.activatedPaketIds.length}):
+                    </span>
+                    {existingSchedule.activatedPaketIds.map((pid) => {
+                      const pObj = bank.find((b) => b.id === pid);
+                      return (
+                        <Badge key={pid} tone={pid === paketId ? 'brand' : 'info'}>
+                          {pObj?.code || pid}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
 
               <div className="space-y-1.5">

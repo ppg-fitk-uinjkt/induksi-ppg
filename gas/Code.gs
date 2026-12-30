@@ -1671,11 +1671,21 @@ function pullAllDatabase_() {
   });
 
   const studiKasusSchedules = readSheetObjects_('StudiKasusSchedule').map(function (r) {
+    let activated = [];
+    try {
+      if (String(r.start_at || '').trim().indexOf('[') === 0) {
+        activated = JSON.parse(r.start_at);
+      }
+    } catch (err) {}
+    if (!Array.isArray(activated) || activated.length === 0) {
+      activated = r.paket_id ? [r.paket_id] : [];
+    }
     return {
       id: r.id,
       induksiId: r.induksi_id,
       facilitatorId: r.facilitator_id,
       paketId: r.paket_id,
+      activatedPaketIds: activated,
       durationMinutes: Number(r.duration_minutes || r.end_at || 30),
       startAt: r.start_at,
       endAt: r.end_at,

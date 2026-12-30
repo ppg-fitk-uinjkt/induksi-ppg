@@ -59,10 +59,58 @@ const FALLBACK_RUBRIC = {
   ],
 };
 
-function extractSubmissionItems(row) {
+function extractSubmissionItems(row, { studiKasusSchedules = [], studiKasusBank = [], facilitatorId = '' } = {}) {
   const sub = row?.submission;
   const asg = row?.assignment;
-  if (!sub || !asg) return [];
+  if (!asg) return [];
+  const hasSkField = (asg.fields || []).some((f) => f.type === 'studi_kasus');
+  if (hasSkField && studiKasusSchedules.length > 0) {
+    const skSched = studiKasusSchedules.find(
+      (sc) => sc.induksiId === asg.induksiId && sc.facilitatorId === facilitatorId
+    );
+    const activatedIds = Array.isArray(skSched?.activatedPaketIds) && skSched.activatedPaketIds.length > 0
+      ? skSched.activatedPaketIds
+      : skSched?.paketId
+      ? [skSched.paketId]
+      : [];
+    if (activatedIds.length > 0) {
+      return activatedIds.map((pktId) => {
+        const pkt = studiKasusBank.find((b) => b.id === pktId);
+        const pAns = sub?.answers?._paketAnswers?.[pktId];
+        const fallbackAns =
+          !pAns && sub?.submittedAt && skSched?.paketId === pktId
+            ? {
+                sk_masalah: sub.answers?.sk_masalah,
+                sk_upaya: sub.answers?.sk_upaya,
+                sk_hasil: sub.answers?.sk_hasil,
+                sk_refleksi: sub.answers?.sk_refleksi,
+              }
+            : pAns;
+        const hasText =
+          fallbackAns &&
+          Object.values(fallbackAns).some((v) => v !== undefined && v !== null && String(v).trim() !== '');
+        const text = hasText
+          ? [
+              fallbackAns.sk_masalah ? `Permasalahan: ${fallbackAns.sk_masalah}` : '',
+              fallbackAns.sk_upaya ? `Upaya: ${fallbackAns.sk_upaya}` : '',
+              fallbackAns.sk_hasil ? `Hasil: ${fallbackAns.sk_hasil}` : '',
+              fallbackAns.sk_refleksi ? `Refleksi: ${fallbackAns.sk_refleksi}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
+          : 'Belum mengumpulkan paket ini.';
+        return {
+          key: `paket_${pktId}`,
+          paketId: pktId,
+          label: `${pkt?.code || pktId} — ${pkt?.title || 'Paket Studi Kasus'}`,
+          kind: 'text',
+          answerText: text,
+          hasSubmittedPaket: Boolean(hasText),
+        };
+      });
+    }
+  }
+  if (!sub) return [];
   const items = [];
   const fieldMap = new Map((asg.fields || []).map((f) => [f.id, f]));
 
@@ -213,14 +261,36 @@ export function FasilitatorGrading({ induksiId }) {
     });
   }, [allRows, filterInduksi, filterAssignment, filterStatus, query]);
 
+  const skExtractCtx = useMemo(
+    () => ({
+      studiKasusSchedules: data.studiKasusSchedules || [],
+      studiKasusBank: data.studiKasusBank || [],
+      facilitatorId: currentUser?.id || '',
+    }),
+    [data.studiKasusSchedules, data.studiKasusBank, currentUser?.id]
+  );
+
   const openGradeModal = (row) => {
-    const items = extractSubmissionItems(row);
+    const items = extractSubmissionItems(row, skExtractCtx);
     const savedItemScores = row.submission?.answers?._itemScores || {};
     const savedItemNotes = row.submission?.answers?._itemNotes || {};
+    const savedPaketScores = row.submission?.answers?._paketScores || {};
     const initItems = {};
     const initNotes = {};
     items.forEach((it) => {
-      initItems[it.key] = savedItemScores[it.key] ?? '';
+      let sc = savedItemScores[it.key] ?? '';
+      if (it.paketId) {
+        if (savedPaketScores[it.paketId] !== undefined) {
+          sc = String(savedPaketScores[it.paketId]);
+        } else if (
+          sc === '' &&
+          row.assignment?.gradingEvaluator === 'system' &&
+          row.assignment?.autoSystemSubmitScore !== false
+        ) {
+          sc = it.hasSubmittedPaket ? String(row.assignment?.maxScore ?? 100) : '0';
+        }
+      }
+      initItems[it.key] = sc;
       initNotes[it.key] = savedItemNotes[it.key] ?? '';
     });
     setItemScores(initItems);
@@ -234,7 +304,10 @@ export function FasilitatorGrading({ induksiId }) {
     setGradeRow(row);
   };
 
-  const gradeRowItems = useMemo(() => extractSubmissionItems(gradeRow), [gradeRow]);
+  const gradeRowItems = useMemo(
+    () => extractSubmissionItems(gradeRow, skExtractCtx),
+    [gradeRow, skExtractCtx]
+  );
   const isPerItemConfig = (gradeRow?.assignment?.gradingMode || 'per_item') === 'per_item';
   const isPerItemMode = isPerItemConfig && gradeRowItems.length > 0;
 
@@ -257,6 +330,12 @@ export function FasilitatorGrading({ induksiId }) {
   const handleSaveGrade = (e) => {
     e.preventDefault();
     if (!gradeRow) return;
+    const paketScores = {};
+    gradeRowItems.forEach((it) => {
+      if (it.paketId && itemScores[it.key] !== '' && itemScores[it.key] !== undefined) {
+        paketScores[it.paketId] = Number(itemScores[it.key]);
+      }
+    });
     gradeSubmission({
       submissionId: gradeRow.submission?.id || null,
       assignmentId: gradeRow.assignment.id,
@@ -268,6 +347,7 @@ export function FasilitatorGrading({ induksiId }) {
       gradedBy: currentUser?.id,
       itemScores: isPerItemMode ? itemScores : undefined,
       itemNotes: isPerItemMode ? itemNotes : undefined,
+      paketScores: Object.keys(paketScores).length > 0 ? paketScores : undefined,
       revisionDueAt:
         status === 'revision' && revisionDueAt ? `${revisionDueAt}:00+07:00` : '',
     });

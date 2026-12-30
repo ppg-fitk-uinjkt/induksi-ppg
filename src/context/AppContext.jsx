@@ -1484,9 +1484,20 @@ export function AppProvider({ children }) {
           s.induksiId === schedule.induksiId &&
           s.facilitatorId === schedule.facilitatorId
       );
+      const prevActivated = Array.isArray(existing?.activatedPaketIds)
+        ? existing.activatedPaketIds
+        : existing?.paketId
+        ? [existing.paketId]
+        : [];
+      const activatedPaketIds = schedule.paketId
+        ? prevActivated.includes(schedule.paketId)
+          ? prevActivated
+          : [...prevActivated, schedule.paketId]
+        : prevActivated;
       const saved = {
         ...schedule,
         id: existing?.id || schedule.id || `sks-${Date.now()}`,
+        activatedPaketIds,
         durationMinutes: Math.max(1, Number(schedule.durationMinutes) || 30),
         updatedAt: nowWibIso(),
       };
@@ -1512,7 +1523,7 @@ export function AppProvider({ children }) {
           induksi_id: saved.induksiId,
           facilitator_id: saved.facilitatorId,
           paket_id: saved.paketId,
-          start_at: saved.startAt || '',
+          start_at: JSON.stringify(saved.activatedPaketIds),
           end_at: String(saved.durationMinutes),
           duration_minutes: saved.durationMinutes,
           updated_at: saved.updatedAt,
@@ -1900,6 +1911,24 @@ export function AppProvider({ children }) {
       ].join('\n');
 
       const targetAsg = data.assignments.find((a) => a.id === assignmentId);
+      const hasStudiKasusField = (targetAsg?.fields || []).some(
+        (f) => f.type === 'studi_kasus'
+      );
+      const stuPlot = data.plotting.find(
+        (p) => p.induksiId === induksiId && p.participantId === participantId
+      );
+      const skSched = hasStudiKasusField
+        ? (data.studiKasusSchedules || []).find(
+            (sc) => sc.induksiId === induksiId && sc.facilitatorId === stuPlot?.facilitatorId
+          )
+        : null;
+      const activePaketId = skSched?.paketId || '';
+      const activatedPaketIds = Array.isArray(skSched?.activatedPaketIds)
+        ? skSched.activatedPaketIds
+        : activePaketId
+        ? [activePaketId]
+        : [];
+
       const isAutoSystemGrade =
         uploadErrors.length === 0 &&
         targetAsg?.gradingEvaluator === 'system' &&
@@ -1909,6 +1938,37 @@ export function AppProvider({ children }) {
         if (sc.length === 0) return targetAsg?.maxScore ?? 100;
         return Math.max(...sc.map((x) => Number(x.quantitative || 0)));
       })();
+
+      if (hasStudiKasusField && activePaketId) {
+        const prevPaketAnswers = existing?.answers?._paketAnswers || {};
+        const prevPaketScores = existing?.answers?._paketScores || {};
+        const skPromptVals = {};
+        ['sk_masalah', 'sk_upaya', 'sk_hasil', 'sk_refleksi'].forEach((k) => {
+          if (cleanAnswers[k] !== undefined) skPromptVals[k] = cleanAnswers[k];
+        });
+        cleanAnswers._paketAnswers = {
+          ...prevPaketAnswers,
+          [activePaketId]: skPromptVals,
+        };
+        if (isAutoSystemGrade) {
+          cleanAnswers._paketScores = {
+            ...prevPaketScores,
+            [activePaketId]: systemPassScore,
+          };
+        } else if (Object.keys(prevPaketScores).length > 0) {
+          cleanAnswers._paketScores = prevPaketScores;
+        }
+      }
+
+      let computedSystemScore = systemPassScore;
+      if (isAutoSystemGrade && hasStudiKasusField && activatedPaketIds.length > 0) {
+        const pScores = cleanAnswers._paketScores || {};
+        const total = activatedPaketIds.reduce(
+          (acc, pid) => acc + (pScores[pid] !== undefined ? Number(pScores[pid]) : 0),
+          0
+        );
+        computedSystemScore = Math.round((total / activatedPaketIds.length) * 10) / 10;
+      }
 
       const nextStatus =
         uploadErrors.length > 0
@@ -1928,7 +1988,7 @@ export function AppProvider({ children }) {
         linkAccessStatus,
         revisionDueAt: '',
         status: nextStatus,
-        score: isAutoSystemGrade ? systemPassScore : existing?.score ?? null,
+        score: isAutoSystemGrade ? computedSystemScore : existing?.score ?? null,
         feedback: isAutoSystemGrade
           ? existing?.feedback || 'Dinilai otomatis oleh sistem (Sudah Mengumpulkan)'
           : existing?.feedback || '',
@@ -1980,7 +2040,7 @@ export function AppProvider({ children }) {
       pushToast('Tugas berhasil dikumpulkan (WIB) & masuk ke folder Google Drive Anda.', 'success');
       return { ok: true, submission: nextSub };
     },
-    [data.submissions, data.users, data.induksiList, data.plotting, data.assignments, isReadOnlyInspect, pushToast, toSubmissionRecord]
+    [data.submissions, data.users, data.induksiList, data.plotting, data.assignments, data.studiKasusSchedules, isReadOnlyInspect, pushToast, toSubmissionRecord]
   );
 
   const gradeSubmission = useCallback(
@@ -1995,6 +2055,7 @@ export function AppProvider({ children }) {
       gradedBy,
       itemScores,
       itemNotes,
+      paketScores,
       revisionDueAt,
     }) => {
       if (isReadOnlyInspect) {
@@ -2042,6 +2103,7 @@ export function AppProvider({ children }) {
           ...(existing.answers || {}),
           ...(itemScores ? { _itemScores: itemScores } : {}),
           ...(itemNotes ? { _itemNotes: itemNotes } : {}),
+          ...(paketScores ? { _paketScores: { ...(existing.answers?._paketScores || {}), ...paketScores } } : {}),
         };
         if (cleanRevDue) mergedAnswers._revisionDueAt = cleanRevDue;
         else delete mergedAnswers._revisionDueAt;
@@ -2072,6 +2134,7 @@ export function AppProvider({ children }) {
         const newAnswers = {
           ...(itemScores ? { _itemScores: itemScores } : {}),
           ...(itemNotes ? { _itemNotes: itemNotes } : {}),
+          ...(paketScores ? { _paketScores: paketScores } : {}),
         };
         if (cleanRevDue) newAnswers._revisionDueAt = cleanRevDue;
         savedSub = {
