@@ -15,6 +15,9 @@ import {
   DatabaseBackup,
   AlertTriangle,
   Lock,
+  Power,
+  Wrench,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.jsx';
 import { THEME_PRESETS } from '../../utils/theme.js';
@@ -59,6 +62,11 @@ export function AdminSettings() {
   const [verificationBaseUrl, setVerificationBaseUrl] = useState(
     current.verificationBaseUrl || ''
   );
+  const [siteActive, setSiteActive] = useState(current.siteActive !== false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState(
+    current.maintenanceMessage ||
+      'Sistem sedang dalam pemeliharaan & uji coba pembaruan. Silakan kembali beberapa saat lagi.'
+  );
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
@@ -96,8 +104,23 @@ export function AdminSettings() {
         baReporterScheme,
         baNumberFormat: baNumberFormat.trim() || '{{Nomor}}/BA/PPG-FITK/UINJKT/2026',
         verificationBaseUrl: verificationBaseUrl.trim(),
+        siteActive,
+        maintenanceMessage: maintenanceMessage.trim(),
       },
-      'Seluruh pengaturan tampilan & favicon berhasil disimpan!'
+      'Seluruh pengaturan tampilan, status website & favicon berhasil disimpan!'
+    );
+  };
+
+  const handleSaveMaintenance = (nextActive) => {
+    setSiteActive(nextActive);
+    updateSiteSettings(
+      {
+        siteActive: nextActive,
+        maintenanceMessage: maintenanceMessage.trim(),
+      },
+      nextActive
+        ? 'Website berhasil DIAKTIFKAN kembali untuk seluruh pengguna.'
+        : 'Website DINONAKTIFKAN (Mode Maintenance). Akses uji coba tersedia di /dev.'
     );
   };
 
@@ -146,6 +169,100 @@ export function AdminSettings() {
           Simpan Pengaturan
         </Button>
       </div>
+
+      {/* Status Aktif / Non-Aktif Website & Akses /dev */}
+      <Card
+        className={`space-y-4 border-2 ${
+          siteActive ? 'border-brand-200/80' : 'border-amber-300 bg-amber-50/30'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                siteActive
+                  ? 'bg-brand-100 text-brand-700'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              <Power className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  Status Website (Aktif / Non-Aktif)
+                </h3>
+                <Badge tone={siteActive ? 'brand' : 'warning'}>
+                  {siteActive ? 'WEBSITE AKTIF (PUBLIK)' : 'NON-AKTIF (MODE MAINTENANCE)'}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Saat dinonaktifkan, pengguna umum (Dosen &amp; Mahasiswa) melihat halaman keterangan
+                maintenance. Anda tetap dapat mengakses &amp; menguji database yang sama melalui{' '}
+                <code className="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-slate-800">
+                  /dev
+                </code>
+                .
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href="/dev"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              Buka /dev
+              <ExternalLink className="w-3 h-3" />
+            </a>
+            {siteActive ? (
+              <Button
+                size="sm"
+                variant="danger"
+                icon={Power}
+                onClick={() => handleSaveMaintenance(false)}
+              >
+                Non-Aktifkan Website
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                icon={Power}
+                onClick={() => handleSaveMaintenance(true)}
+              >
+                Aktifkan Website
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-xs font-bold text-slate-700">
+            Keterangan / Pesan yang Ditampilkan Saat Website Non-Aktif
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <textarea
+              rows={2}
+              placeholder="Contoh: Sistem sedang dalam pemeliharaan & uji coba. Silakan kembali pukul 22.00 WIB."
+              value={maintenanceMessage}
+              onChange={(e) => setMaintenanceMessage(e.target.value)}
+              className={`${inputCls} flex-1`}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Save}
+              className="sm:self-end shrink-0"
+              onClick={() => handleSaveMaintenance(siteActive)}
+            >
+              Simpan Keterangan
+            </Button>
+          </div>
+        </div>
+      </Card>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left: Color Customizer & Identity */}

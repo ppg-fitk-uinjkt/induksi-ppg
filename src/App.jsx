@@ -11,6 +11,9 @@ import {
   KeyRound,
   Settings,
   Download,
+  Wrench,
+  LogOut,
+  GraduationCap,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext.jsx';
 import { ToastContainer } from './components/ui/Toast.jsx';
@@ -50,12 +53,16 @@ import { PesertaAttendance } from './views/peserta/PesertaAttendance.jsx';
 import { PesertaAssignments } from './views/peserta/PesertaAssignments.jsx';
 
 function AuthenticatedApp() {
-  const { currentUser, data } = useApp();
+  const { currentUser, data, logout } = useApp();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [verifyParam, setVerifyParam] = useState(() => {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('verify') || '';
   });
+
+  const isDevPath =
+    typeof window !== 'undefined' &&
+    /^\/dev(eloper)?(\/|$)/i.test(window.location.pathname);
 
   const isMonitoringPath =
     typeof window !== 'undefined' &&
@@ -97,8 +104,71 @@ function AuthenticatedApp() {
       .length;
   }, [data.plotting, data.submissions, currentUser]);
 
+  const isSiteActive = data.siteSettings?.siteActive !== false;
+  const maintenanceMsg =
+    data.siteSettings?.maintenanceMessage?.trim() ||
+    'Sistem sedang dalam pemeliharaan & uji coba. Silakan kembali beberapa saat lagi.';
+
+  if (!isSiteActive && !isDevPath && currentUser?.role !== 'admin') {
+    const settings = data.siteSettings || {};
+    return (
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-elevated p-7 sm:p-9 text-center space-y-5">
+          <div className="flex justify-center">
+            {settings.faviconUrl ? (
+              <img
+                src={settings.faviconUrl}
+                alt={settings.appName || 'Logo'}
+                className="w-16 h-16 rounded-2xl object-cover border border-slate-200 bg-white shadow-card"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-brand-600 text-white flex items-center justify-center shadow-card">
+                <GraduationCap className="w-8 h-8" />
+              </div>
+            )}
+          </div>
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-extrabold uppercase tracking-wide">
+              <Wrench className="w-3.5 h-3.5" />
+              Website Sedang Non-Aktif (Maintenance)
+            </span>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 pt-2">
+              {settings.appName || 'Portal Web Induksi PPG'}
+            </h1>
+            <p className="text-xs font-medium text-slate-500">
+              {settings.appSubtitle || 'FITK UIN Jakarta • 2026'}
+            </p>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+            {maintenanceMsg}
+          </div>
+          {currentUser ? (
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar dari Akun ({currentUser.fullName})
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
-    return <LoginView />;
+    return (
+      <>
+        {isDevPath ? (
+          <div className="bg-amber-900 text-amber-50 text-xs font-bold text-center py-2 px-4">
+            Mode /dev Aktif — Akses Uji Coba Menggunakan Database Utama
+            {!isSiteActive ? ' (Website Publik Sedang Non-Aktif)' : ''}
+          </div>
+        ) : null}
+        <LoginView />
+      </>
+    );
   }
 
   let navItems = [];
@@ -370,15 +440,26 @@ function AuthenticatedApp() {
   }
 
   return (
-    <AppShell
-      navItems={navItems}
-      activeTab={activeTab}
-      onTabChange={setActiveTab}
-      pageTitle={pageTitle}
-      pageSubtitle={pageSubtitle}
-    >
-      {content}
-    </AppShell>
+    <>
+      {isDevPath || (!isSiteActive && currentUser?.role === 'admin') ? (
+        <div className="bg-amber-900 text-amber-50 text-xs font-bold text-center py-1.5 px-4 no-print">
+          {isDevPath
+            ? `Mode /dev Aktif — Menggunakan Database Utama${
+                !isSiteActive ? ' (Website Publik Sedang Non-Aktif)' : ''
+              }`
+            : 'Website Publik Sedang Non-Aktif (Mode Maintenance) — Pengunjung umum melihat halaman pemberitahuan. Gunakan /dev untuk uji coba.'}
+        </div>
+      ) : null}
+      <AppShell
+        navItems={navItems}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        pageTitle={pageTitle}
+        pageSubtitle={pageSubtitle}
+      >
+        {content}
+      </AppShell>
+    </>
   );
 }
 
